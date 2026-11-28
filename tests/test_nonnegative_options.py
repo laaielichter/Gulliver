@@ -51,7 +51,11 @@ def test_negative_keep_last_preserves_all_files(settings, capsys, dry_run, as_js
     if as_json:
         args.append("--json")
     assert main(args) == 1
-    assert json.loads(capsys.readouterr().out)["status"] == "error"
+    if as_json:
+        assert json.loads(capsys.readouterr().out)["status"] == "error"
+    else:
+        out = capsys.readouterr().out
+        assert "error: --keep-last must be at least 0." in out
     assert snapshot() == before
 
 

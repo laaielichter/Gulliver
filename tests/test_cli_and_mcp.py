@@ -216,6 +216,23 @@ def test_cli_receipt_list_unknown_status_lists_existing_statuses(demo_db, state,
     assert data["next_step"] == "Statuses in your receipts: ok."
 
 
+@pytest.mark.parametrize("cmd, expected_err, expected_next", [
+    (["receipt", "nosuch"], "No receipt 'nosuch'.", "Use the receipt_id returned by preflight, rehearse or run."),
+    (["approve", "nosuch"], "No receipt nosuch", "Fix the problem above and try again."),
+    (["spend", "--days", "0"], "--days must be at least 1.", "Give a positive number of days, for example --days 7."),
+])
+def test_cli_plain_error_output_without_json(cmd, expected_err, expected_next, state, capsys):
+    assert main(cmd) == 1
+    out = capsys.readouterr().out
+    assert out == f"error: {expected_err}\nnext: {expected_next}\n"
+
+    assert main([*cmd, "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "error"
+    assert data["error"] == expected_err
+    assert data["next_step"] == expected_next
+
+
 def test_cli_translate_output_file(tmp_path, capsys):
     out = tmp_path / "model.bq.sql"
     assert main(["translate", "--from", "duckdb", "--to", "bigquery", "-o", str(out), "--json",
@@ -336,8 +353,8 @@ def test_cli_run_refuses_negative_max_rows_and_allows_zero(demo_db, state, capsy
     assert data["status"] == "error" and "-5" in data["error"] and data["next_step"]
 
     assert main(["--dsn", demo_db, "run", "--max-rows", "-2", "select count(*) from users"]) == 1
-    plain = json.loads(capsys.readouterr().out)
-    assert plain["status"] == "error" and "-2" in plain["error"]
+    out = capsys.readouterr().out
+    assert "error: --max-rows must be at least 0, got -2." in out
 
     assert main(["--dsn", demo_db, "run", "--max-rows", "0", "--json", "select count(*) from users"]) == 0
     zero = json.loads(capsys.readouterr().out)
@@ -369,8 +386,8 @@ def test_cli_demo_refuses_invalid_events(tmp_path, capsys):
 
     plain_target = tmp_path / "cli_plain_bad.duckdb"
     assert main(["demo", str(plain_target), "--events", "-1"]) == 1
-    plain_data = json.loads(capsys.readouterr().out)
-    assert plain_data["status"] == "error" and "--events" in plain_data["error"]
+    out = capsys.readouterr().out
+    assert "error: --events must be at least 1, got -1." in out
     assert not plain_target.exists()
 
     ok_target = tmp_path / "ok.duckdb"
