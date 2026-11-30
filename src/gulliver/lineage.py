@@ -221,6 +221,12 @@ def impact(models: dict[str, Model], targets: list[tuple[str, str]], tables_only
             if any(_table_matches(t, table) for t in model.star_from):
                 hit(model, None, via, depth)
                 hits[model.name]["select_star"] = True
+                if column != "*":
+                    nxt = (model.name, column)
+                    if nxt not in seen:
+                        seen.add(nxt)
+                        depth_of[nxt] = depth
+                        frontier.append(nxt)
             matched_cols = [out for out, leaves in model.columns.items()
                             if any(_table_matches(lt, table) and (column == "*" or lc == column) for lt, lc in leaves)]
             if column == "*" and not matched_cols:

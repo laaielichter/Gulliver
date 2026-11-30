@@ -123,6 +123,35 @@ def test_impact_select_star_model_keeps_default_text(tmp_path):
     assert r["next_step"] == "Nothing downstream uses it in these models."
 
 
+def test_impact_follows_column_through_select_star_model(tmp_path):
+    folder = tmp_path / "models"
+    folder.mkdir()
+    (folder / "stg.sql").write_text("select * from {{ source('raw', 'events') }}\n", encoding="utf-8")
+    (folder / "mart.sql").write_text("select user_id, sum(amount) as revenue from {{ ref('stg') }} group by 1\n",
+                                     encoding="utf-8")
+    (folder / "report.sql").write_text("select user_id, revenue from {{ ref('mart') }}\n", encoding="utf-8")
+
+    by_model = {a["model"]: a for a in features.impact("raw.events.amount", str(folder))["affected"]}
+
+    assert set(by_model) == {"stg", "mart", "report"}
+    assert by_model["stg"]["select_star"] is True
+    assert by_model["mart"]["columns"] == ["revenue"]
+    assert by_model["report"]["columns"] == ["revenue"]
+    assert [by_model[n]["depth"] for n in ("stg", "mart", "report")] == [1, 2, 3]
+
+
+def test_impact_select_star_model_stops_for_unused_column(tmp_path):
+    folder = tmp_path / "models"
+    folder.mkdir()
+    (folder / "stg.sql").write_text("select * from {{ source('raw', 'events') }}\n", encoding="utf-8")
+    (folder / "mart.sql").write_text("select user_id from {{ ref('stg') }}\n", encoding="utf-8")
+
+    by_model = {a["model"]: a for a in features.impact("raw.events.amount", str(folder))["affected"]}
+
+    assert set(by_model) == {"stg"}
+    assert by_model["stg"]["select_star"] is True
+
+
 def test_impact_cli(models, capsys):
     assert main(["impact", "raw.events.amount", "--models", models]) == 0
     assert "country_report" in capsys.readouterr().out
