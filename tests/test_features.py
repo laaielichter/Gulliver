@@ -8,7 +8,7 @@ import pytest
 from gulliver import features, incremental
 from gulliver.cli import main
 from gulliver.config import load_settings
-from gulliver.lineage import render
+from gulliver.lineage import MANIFEST_NEXT_STEP, render
 
 MODELS = {
     "stg_events.sql": "{{ config(materialized='view') }}\nselect event_id, user_id, event_type, amount, ts "
@@ -182,6 +182,52 @@ def test_empty_models_folder_refused_by_impact_and_lineage(tmp_path, capsys):
     assert "No .sql files found in models folder" in capsys.readouterr().out
     assert main(["lineage", "--models", str(empty)]) == 1
     assert "No .sql files found in models folder" in capsys.readouterr().out
+
+
+def test_bad_manifest_refused_by_impact_lineage_and_drift(tmp_path, state, capsys):
+    folder = tmp_path / "target"
+    folder.mkdir()
+    bad = tmp_path / "bad.json"
+    bad.write_text("{bad", encoding="utf-8")
+    list_file = tmp_path / "list.json"
+    list_file.write_text("[]", encoding="utf-8")
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}", encoding="utf-8")
+    nodes_list = tmp_path / "nodes-list.json"
+    nodes_list.write_text('{"nodes": []}', encoding="utf-8")
+
+    cases = [
+        (str(tmp_path / "target" / "manifest.jsn"), "dbt manifest not found:"),
+        (str(folder), "dbt manifest not found:"),
+        (str(bad), "dbt manifest is not valid JSON:"),
+        (str(list_file), "No models found in dbt manifest:"),
+        (str(empty), "No models found in dbt manifest:"),
+        (str(nodes_list), "No models found in dbt manifest:"),
+    ]
+    settings = load_settings(dsn=":memory:")
+    for path, prefix in cases:
+        for run in (lambda p: features.impact("raw.users.id", manifest=p),
+                    lambda p: features.lineage_overview(manifest=p),
+                    lambda p: features.drift(settings, manifest=p)):
+            res = run(path)
+            assert res["status"] == "error"
+            assert res["error"].startswith(prefix)
+            assert path in res["error"]
+            assert res["next_step"] == MANIFEST_NEXT_STEP
+
+    assert main(["impact", "raw.users.id", "--manifest", str(bad), "--json"]) == 1
+    assert f"dbt manifest is not valid JSON: {bad}" in capsys.readouterr().out
+
+
+def test_valid_manifest_still_works(tmp_path):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        '{"nodes": {"model.pkg.m": {"resource_type": "model", "name": "m", "raw_code": "select 1 as id"}}}',
+        encoding="utf-8",
+    )
+    res = features.impact("m", manifest=str(manifest))
+    assert res["status"] == "ok"
+    assert res["target"] == {"table": "m", "column": None}
 
 
 def test_models_plus_manifest_with_only_one_having_models(tmp_path):

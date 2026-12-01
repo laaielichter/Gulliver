@@ -82,22 +82,51 @@ def table_name(table: exp.Table) -> str:
     return ".".join(parts).lower()
 
 
+MANIFEST_NEXT_STEP = "Run dbt compile to write target/manifest.json, or pass --models with your models folder."
+
+
+class ManifestError(ValueError):
+    """A bad dbt manifest: the message names the file and ``next_step`` suggests a fix."""
+
+    def __init__(self, message: str, next_step: str = MANIFEST_NEXT_STEP):
+        super().__init__(message)
+        self.next_step = next_step
+
+
 def load_models(models_dir: str | None = None, manifest: str | None = None) -> dict[str, Model]:
     models: dict[str, Model] = {}
     if manifest:
-        data = json.loads(Path(manifest).read_text(encoding="utf-8"))
-        for node in (data.get("nodes") or {}).values():
-            if node.get("resource_type") != "model":
+        path = Path(manifest)
+        if not path.is_file():
+            raise ManifestError(f"dbt manifest not found: {manifest} (missing path or a folder)")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ManifestError(f"dbt manifest is not valid JSON: {manifest} "
+                                f"(line {exc.lineno}, column {exc.colno})") from exc
+        if not isinstance(data, dict):
+            raise ManifestError(f"No models found in dbt manifest: {manifest} (not a JSON object)")
+        nodes = data.get("nodes") or {}
+        if not isinstance(nodes, dict):
+            raise ManifestError(f"No models found in dbt manifest: {manifest} (nodes is not a JSON object)")
+        for node in nodes.values():
+            if not isinstance(node, dict) or node.get("resource_type") != "model":
+                continue
+            if not isinstance(node.get("name"), str):
                 continue
             code = node.get("compiled_code") or node.get("compiled_sql") or node.get("raw_code") or ""
             name = node["name"].lower()
-            sql, refs, sources = render(code, name)
-            for dep in (node.get("depends_on") or {}).get("nodes") or []:
+            sql, refs, sources = render(code if isinstance(code, str) else "", name)
+            depends_on = node.get("depends_on")
+            deps = depends_on.get("nodes") or [] if isinstance(depends_on, dict) else []
+            for dep in deps:
                 kind, _, rest = dep.partition(".")
                 if kind == "model":
                     refs.add(rest.split(".")[-1].lower())
-            models[name] = Model(name=name, sql=sql, path=node.get("original_file_path", ""), refs=refs,
-                                 sources=sources)
+            models[name] = Model(name=name, sql=sql,
+                                 path=node.get("original_file_path", "") if isinstance(
+                                     node.get("original_file_path"), str) else "",
+                                 refs=refs, sources=sources)
     if models_dir:
         root = Path(models_dir)
         if not root.is_dir():

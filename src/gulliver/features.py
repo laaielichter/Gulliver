@@ -101,6 +101,11 @@ def _models(models_dir: str | None, manifest: str | None) -> dict[str, lineage.M
     if not models_dir and not manifest:
         raise ValueError("Give a models folder (--models) or a dbt manifest.json (--manifest).")
     models = lineage.load_models(models_dir, manifest)
+    if manifest and not models_dir and not models:
+        raise ModelsNotFoundError(
+            f"No models found in dbt manifest: {manifest} (no nodes with resource_type: model)",
+            lineage.MANIFEST_NEXT_STEP,
+        )
     if models_dir and not models:
         raise ModelsNotFoundError(
             f"No .sql files found in models folder: {models_dir}",
