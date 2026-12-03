@@ -122,6 +122,13 @@ def test_bad_inputs(settings, tmp_path):
     wrong = workload.top(settings, source="bigquery_jobs")
     assert wrong["status"] == "error" and "bigquery connection" in wrong["error"]
     assert workload.top(settings, days=0)["status"] == "error"
+    # folder passed as --file
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    r = workload.top(settings, path=str(folder))
+    assert r["status"] == "error"
+    assert r["error"] == f"{folder} is a folder, not a file"
+    assert "for example --file exports/queries.csv" in r["next_step"]
 
 
 def test_csv_keeps_newlines_in_quoted_sql_and_reads_a_bom(settings, tmp_path):
