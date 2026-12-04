@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Fixed
+- `audit verify --head` accepts a real head copied in upper case or with surrounding spaces, and a value that is not a 64-character hex hash (truncated, mistyped or empty) gives `status: error` with exit 1 and a `next_step` that says where to find the head, instead of a false tamper report (`fail`, exit 4). A well-formed hash that is in neither chain still gives `fail`. Thanks to @Beehtrix! (#254, #256)
+- `prune --older-than` with an invalid period ends with a `next_step` that shows a valid value (`--older-than 30d`, the units and `--dry-run`) instead of the generic "Check the arguments.". Thanks to @TianHengZhuang! (#287, #289)
 - `lineage`, `impact` and `drift` with `--models` pointing to a file (`--models daily_revenue.sql`) say `<path> is a file, not a folder` with a `next_step` to pass the folder that holds the models (or `--manifest`), instead of "Models folder not found". A path that does not exist keeps "Models folder not found". Thanks to @Alkhanizi-hashem! (#284, #285)
 - `top --file` with an export that is not UTF-8 (for example Excel "CSV (Windows-1252)" or Latin-1) gives `status: error` with `<file> is not UTF-8 text (byte 0xe9 at position 22)` and a `next_step` to save it as "CSV UTF-8", instead of a raw codec error with "Check the arguments."; a UTF-8 file with a byte order mark works as before. Thanks to @Beehtrix! (#263, #264)
 - `lint --write-baseline PATH` that is a folder or sits in a folder that does not exist gives `could not write the baseline file: ...` with the path, `status: error` and exit 1, instead of a raw `[Errno ...]` message, like `-o PATH`. Missing folders are not created. Thanks to @techkayacodes! (#262, #265)
