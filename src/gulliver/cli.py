@@ -78,6 +78,9 @@ def _print_human(result: dict[str, Any]) -> None:
             if result.get("truncated"):
                 print(f"... ({result.get('actual', {}).get('rows', '?')} rows in total)")
         return
+    if result.get("status") == "error" and "error" in result:
+        print(f"error: {result.get('error', '')}\nnext: {result.get('next_step', '')}")
+        return
     if "sensitive_tables" in result:
         for t in result["sensitive_tables"]:
             print(f"{t['name']}: " + ("nothing sensitive found" if not t["sensitive_columns"] else ""))
