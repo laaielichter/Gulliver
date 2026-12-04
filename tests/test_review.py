@@ -387,6 +387,33 @@ def test_cli_review_json_file_and_bad_policy(repo, state, tmp_path, capsys):
     assert main(["review", "--models", str(repo / "models"), "--base", "main", "--fail-on", "nope"]) == 1
 
 
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize("kind", ["folder", "missing_folder"])
+def test_cli_review_output_path_errors(repo, state, tmp_path, capsys, kind, as_json):
+    out_arg = "report_dir" if kind == "folder" else "reports/review.md"
+    out = tmp_path / out_arg
+    if kind == "folder":
+        out.mkdir()
+    args = ["review", "--models", "repo/models", "--base", "main", "--head", "feature", "--fail-on", "none",
+            "-o", out_arg]
+    assert main([*args, "--json"] if as_json else args) == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err
+    if as_json:
+        data = json.loads(captured.out)
+        assert data["status"] == "error"
+        assert "could not write the output file" in data["error"]
+        assert out_arg in data["error"]
+        assert data["next_step"]
+    else:
+        assert out_arg in captured.out
+        assert "could not write the output file" in captured.out
+    if kind == "folder":
+        assert out.is_dir()
+    else:
+        assert not out.parent.exists()   # a missing folder is reported, not created
+
+
 def test_mcp_review_tool(repo, warehouse, state, monkeypatch):
     monkeypatch.setenv("GULLIVER_DSN", warehouse)
     server = build_server()
