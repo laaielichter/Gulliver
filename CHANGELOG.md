@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.4 - 2026-12-05
+
+### Changed
+- `gulliver lineage` without `--json` now prints a readable graph (models, sources, columns, cycles and errors) instead of the raw JSON. `--json` is unchanged. Thanks to @Jagadeesh5045! (#244, #290)
+
 ## 0.6.3 - 2026-12-05
 
 ### Changed
