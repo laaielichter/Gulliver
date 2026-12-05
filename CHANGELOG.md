@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3 - 2026-12-05
+
+### Changed
+- Passing a folder to `--manifest-head` or `--manifest-base` is now an error that names the `manifest.json` file to pass. Thanks to @Jagadeesh5045! (#286, #291)
+
 ## 0.6.2 - 2026-12-05
 
 ### Changed
