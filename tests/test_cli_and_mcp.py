@@ -578,3 +578,29 @@ def test_cli_skips_folders_named_like_sql_files(command, state, tmp_path, capsys
     assert result["errors"] == {}
     if command == "lineage":
         assert sorted(m["name"] for m in result["models"]) == ["a", "old"]
+
+@pytest.mark.parametrize(
+    ("option", "value"),
+    [
+        ("--accepted", "=a|b"),
+        ("--range", "=0:10"),
+    ],
+)
+def test_cli_rejects_empty_column_names(option, value, demo_db, capsys):
+    exit_code = main(
+        [
+            "--dsn",
+            demo_db,
+            "--json",
+            "check",
+            "events",
+            option,
+            value,
+        ]
+    )
+
+    assert exit_code == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "error"
+    assert option in data["error"]
+    assert data["next_step"]

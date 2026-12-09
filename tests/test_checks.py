@@ -1,16 +1,19 @@
 import pytest
 
 from gulliver.checks import parse_spec
+from gulliver.core import UsageError
 from gulliver.features import check
 
 
 def _bounds(text):
     return parse_spec(ranges=[f"amount={text}"]).ranges["amount"]
 
+
 @pytest.mark.parametrize("value", [-1, -5])
 def test_min_rows_refuses_negative(value):
     with pytest.raises(ValueError, match=r"min_rows needs 0 or more"):
         parse_spec(min_rows=value)
+
 
 @pytest.mark.parametrize("value", [-5.0, float("nan"), float("inf"), float("-inf")])
 def test_max_change_refuses_negative_or_non_finite(value):
@@ -18,16 +21,17 @@ def test_max_change_refuses_negative_or_non_finite(value):
         parse_spec(max_change_pct=value)
 
 
-
 @pytest.mark.parametrize("text", ["nan:", ":inf", "-inf:", ":nan"])
 def test_range_refuses_non_finite_bounds(text):
     with pytest.raises(ValueError, match="finite"):
         parse_spec(ranges=[f"amount={text}"])
 
+
 def test_zero_thresholds_still_parse():
     spec = parse_spec(min_rows=0, max_change_pct=0.0)
     assert spec.min_rows == 0
     assert spec.max_change_pct == 0.0
+
 
 def test_range_refuses_a_non_number():
     with pytest.raises(ValueError, match=r"range for 'amount' needs numbers, got 'abc'"):
@@ -152,3 +156,45 @@ def test_max_null_in_a_configured_check_refuses_bad_values(data, message):
 
     with pytest.raises(ConfigError, match=message):
         parse_check_config("events", {"target": "events", **data})
+
+
+@pytest.mark.parametrize("value", ["", ",", " , ", "a,,b"])
+def test_unique_reject_empty_columns(value):
+    with pytest.raises(UsageError):
+        parse_spec(unique=[value])
+
+
+@pytest.mark.parametrize("value", ["", ",", " , ", "a,,b"])
+def test_not_null_reject_empty_columns(value):
+    with pytest.raises(UsageError):
+        parse_spec(not_null=[value])
+
+
+@pytest.mark.parametrize("value", ["=a|b", " =a|b"])
+def test_accepted_reject_empty_column(value):
+    with pytest.raises(UsageError):
+        parse_spec(accepted=[value])
+
+
+@pytest.mark.parametrize("value", ["=0:10", " =0:10"])
+def test_range_reject_empty_column(value):
+    with pytest.raises(UsageError):
+        parse_spec(ranges=[value])
+
+
+@pytest.mark.parametrize("value", ["=24h", " =24h"])
+def test_fresh_reject_empty_column(value):
+    with pytest.raises(UsageError):
+        parse_spec(fresh=[value])
+
+
+def test_unique_accept_valid_columns():
+    spec = parse_spec(unique=["id", "a,b"])
+
+    assert spec.unique == [["id"], ["a", "b"]]
+
+
+def test_not_null_accept_valid_columns():
+    spec = parse_spec(not_null=["a, b"])
+
+    assert spec.not_null == ["a", "b"]
