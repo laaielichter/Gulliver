@@ -147,6 +147,11 @@ def _classify(sql: str, dialect: str) -> Statement:
         # Keep leading whitespace so parser positions refer to the SQL supplied by the caller.
         trees = [t for t in sqlglot.parse(sql, read=dialect) if t is not None]
     except SqlglotError as exc:   # ParseError and TokenError (e.g. Postgres `IN ($1,$2)`, an open quote)
+        # Newer SQLGlot versions wrap parser recursion limits in ParseError.
+        if isinstance(exc, ParseError) and any(
+                str(detail.get("description", "")).rstrip(".") == "Maximum recursion depth exceeded while parsing"
+                for detail in exc.errors):
+            return Statement(sql, dialect, "block", reason=TOO_DEEP, parse_error=True)
         return Statement(sql, dialect, "block", reason=parse_error_reason(exc, sql, dialect), parse_error=True)
     except RecursionError:
         return Statement(sql, dialect, "block", reason=TOO_DEEP, parse_error=True)
