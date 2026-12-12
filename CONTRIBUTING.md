@@ -14,10 +14,26 @@ Thanks for helping. Small fixes and big ideas are both welcome.
 ```bash
 git clone https://github.com/laaielichter/Gulliver.git
 cd Gulliver
-pip install -e ".[dev]"
-pytest
+python -m pip install -e ".[dev]"
+python -m pip install "ruff>=0.6"
+python -m pytest -q
 ruff check .
 ```
+
+Use Python 3.10 or newer in a virtual environment. Ruff is installed separately, matching CI; it is not included in the `dev` extra.
+
+For a smaller local smoke test (no warehouse credentials needed):
+
+```bash
+gulliver demo smoke.duckdb --events 200000
+gulliver --dsn smoke.duckdb --json preflight "select country, count(*) from users group by 1"
+gulliver --dsn smoke.duckdb check events --unique event_id --not-null user_id
+gulliver tools --format openai
+```
+
+These are the smoke commands used by CI. Run them in a scratch directory to avoid touching an existing database. Report the actual exit codes and any failed checks; a successful smoke test does not establish cross-client or cross-model compatibility.
+
+**Built for humans. Optimized for agents. Open to everyone.** Our shared [Agent Experience Standard (AXS)](https://github.com/laaielichter/laaielichter/blob/main/AXS.md) is a draft evaluation checklist, not a certification.
 
 `gulliver demo` builds a local DuckDB file with 5 million rows to try things on. Postgres tests run when
 `GULLIVER_TEST_PG_DSN` points at a database; CI runs them against Postgres 16.
