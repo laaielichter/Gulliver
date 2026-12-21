@@ -110,6 +110,11 @@ def _models(models_dir: str | None, manifest: str | None, compiled: str | None =
             "(or pass --manifest path/to/manifest.json for dbt).",
         )
     models = lineage.load_models(models_dir, manifest, compiled) if compiled else lineage.load_models(models_dir, manifest)
+    if manifest and not models_dir and not models:
+        raise ModelsNotFoundError(
+            f"No models found in dbt manifest: {manifest} (no nodes with resource_type: model)",
+            lineage.MANIFEST_NEXT_STEP,
+        )
     if models_dir and not models:
         raise ModelsNotFoundError(
             f"No .sql files found in models folder: {models_dir}",
