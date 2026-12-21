@@ -10,7 +10,7 @@ import pytest
 from gulliver import features, incremental
 from gulliver.cli import main
 from gulliver.config import load_settings
-from gulliver.lineage import load_models, render
+from gulliver.lineage import MANIFEST_NEXT_STEP, load_models, render
 
 MODELS = {
     "stg_events.sql": "{{ config(materialized='view') }}\nselect event_id, user_id, event_type, amount, ts "
