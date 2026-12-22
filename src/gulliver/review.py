@@ -1005,7 +1005,7 @@ def default_base() -> str:
 
 
 def cli(args: Any) -> int:
-    from .cli import EXIT
+    from .cli import EXIT, write_output_file
     from .config import load_settings
 
     try:
@@ -1022,7 +1022,12 @@ def cli(args: Any) -> int:
     markdown = render_markdown(result)
     if args.output:
         text = json.dumps(result, indent=2, default=str) if args.format == "json" else markdown
-        Path(args.output).write_text(text, encoding="utf-8")
+        try:
+            write_output_file(args.output, text)
+        except ValueError as exc:
+            result = {"status": "error", "error": str(exc),
+                      "next_step": "Create the folder first, or pass a file path: -o reports/review.md."}
+            markdown = render_markdown(result)
     print(json.dumps(result, indent=2, default=str) if args.json else markdown)
     return EXIT.get(str(result.get("status")), 1)
 
