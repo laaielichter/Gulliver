@@ -442,6 +442,32 @@ def test_cli_review_json_file_and_bad_policy(repo, state, tmp_path, capsys):
     assert main(["review", "--models", str(repo / "models"), "--base", "main", "--fail-on", "nope"]) == 1
 
 
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [("out", "out is a folder"), ("missing/review.md", "the folder of missing/review.md does not exist")],
+)
+def test_cli_review_output_path_errors_as_result(repo, state, tmp_path, capsys, path, reason, as_json):
+    if path == "out":
+        (tmp_path / "out").mkdir()
+
+    argv = ["review", "--models", "repo/models", "--base", "main", "--head", "feature", "-o", path]
+    if as_json:
+        argv.append("--json")
+    assert main(argv) == 1
+
+    output = capsys.readouterr().out
+    if as_json:
+        result = json.loads(output)
+        assert result["status"] == "error"
+        assert reason in result["error"]
+        assert result["next_step"]
+    else:
+        assert reason in output
+    if path.startswith("missing/"):
+        assert not (tmp_path / "missing").exists()
+
+
 def test_mcp_review_tool(repo, warehouse, state, monkeypatch):
     monkeypatch.setenv("GULLIVER_DSN", warehouse)
     server = build_server()
