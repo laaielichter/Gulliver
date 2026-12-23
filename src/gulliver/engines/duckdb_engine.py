@@ -331,6 +331,10 @@ class DuckDBEngine(Engine):
         )
 
     # -- execution -----------------------------------------------------------------
+
+    def regexp_matches(self, expr: str, pattern: str) -> str:
+        """SQL predicate: true when expr contains a match for the dialect regex."""
+        return f"regexp_matches({expr}, {pattern})"
     def execute(self, sql: str, preview_rows: int, timeout_s: float | None = None,
                 max_bytes_billed: int | None = None) -> ExecResult:
         timer = None

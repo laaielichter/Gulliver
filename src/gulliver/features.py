@@ -696,7 +696,7 @@ def check(settings: Settings, target: str, connection: str | None = None, where:
           max_change_pct: float | None = None, samples: int = 0, name: str | None = None,
           spec: checks_mod.CheckSpec | None = None,
           max_null: list[str] | None = None, relationships: list[str] | None = None,
-          anomaly: bool | None = None) -> dict[str, Any]:
+          patterns: list[str] | None = None, anomaly: bool | None = None) -> dict[str, Any]:
     if isinstance(samples, bool) or not isinstance(samples, int) or not 0 <= samples <= 20:
         return _error("samples must be an integer from 0 to 20.")
     if anomaly is not None and not isinstance(anomaly, bool):
@@ -729,7 +729,7 @@ def check(settings: Settings, target: str, connection: str | None = None, where:
         anomaly_config = cfg.anomaly
     try:
         cli_spec = checks_mod.parse_spec(unique, not_null, accepted, ranges, fresh, min_rows, max_change_pct,
-                                         max_null, relationships)
+                                         max_null, relationships, patterns)
     except UsageError as exc:
         return _error(str(exc), next_step=exc.next_step)
     except ValueError as exc:
@@ -810,7 +810,7 @@ def check(settings: Settings, target: str, connection: str | None = None, where:
     if spec.is_empty() and not anomaly_config.enabled:
         result.update(checks_requested=0, next_step=(
             "No checks were requested, so only the row count was recorded. "
-            "Add --unique, --not-null, --accepted, --range, --fresh, --relationship, --min-rows or --max-change."))
+            "Add --unique, --not-null, --accepted, --range, --match, --fresh, --relationship, --min-rows or --max-change."))
     if not samples and any(o["check"] in ("unique", "accepted_values", "range", "relationship") for o in failed):
         result["next_step"] += " Use --samples N (MCP samples, 1-20) for budget-checked, guarded examples."
     if any("samples_guard" in o for o in outcomes):

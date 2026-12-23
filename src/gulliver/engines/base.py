@@ -179,6 +179,10 @@ class Engine(ABC):
     def md5_int(self, text_expr: str) -> str:
         """First 7 hex digits of MD5(text) as an integer (0..268435455). Same value on every engine."""
         return f"CAST(('0x' || SUBSTR(MD5({text_expr}), 1, 7)) AS BIGINT)"
+    def regexp_matches(self, expr: str, pattern: str) -> str:
+        """SQL predicate: true when expr contains a match for the dialect regex."""
+        raise NotImplementedError(f"{self.name} does not implement regexp_matches")
+
 
     def quote(self, name: str) -> str:
         import sqlglot.expressions as e
