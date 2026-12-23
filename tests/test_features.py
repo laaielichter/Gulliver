@@ -529,6 +529,19 @@ def test_incremental_sql_and_savings(settings):
     assert 0 < sav["rows_per_incremental_run"] < 400_000
 
 
+@pytest.mark.parametrize("ctype", ["DATE", "TIMESTAMP"])
+def test_incremental_partition_overwrite_keeps_the_oldest_period(ctype):
+    con = duckdb.connect()
+    con.execute(f"create table sales as select day::{ctype} as day, amount from (values "
+                "('2026-12-20', 1), ('2026-12-21', 10), ('2026-12-21', 5), ('2026-12-22', 7)) t(day, amount)")
+    sql = "select day, sum(amount) as total from sales group by day"
+    r = incremental.analyze(sql, time_column="day")
+    assert r["strategy"] == "partition_overwrite"
+    rebuilt = con.execute(r["incremental_sql"].replace(":cutoff", f"{ctype} '2026-12-21'")).fetchall()
+    full = con.execute(f"select * from ({sql}) where day >= '2026-12-21'").fetchall()
+    assert sorted(rebuilt) == sorted(full)
+
+
 def test_incremental_append_dbt_uses_this(settings):
     r = features.incremental(settings, "select event_id, amount, ts from events", time_column="ts",
                              unique_key=["event_id"], estimate_savings=False)

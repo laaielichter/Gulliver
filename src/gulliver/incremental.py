@@ -227,6 +227,8 @@ def analyze(sql: str, dialect: str = "duckdb", time_column: str | None = None,
             pred = f"({key_list}) IN (SELECT DISTINCT {key_list} FROM {source} WHERE {tname} > {cutoff})" \
                 if len(raw_keys) > 1 else \
                 f"{raw_keys[0]} IN (SELECT DISTINCT {raw_keys[0]} FROM {source} WHERE {tname} > {cutoff})"
+        elif strategy == "partition_overwrite":
+            pred = f"{tname} >= {cutoff}"  # the cutoff is the first moment of a period that is rebuilt
         else:
             pred = f"{tname} > {cutoff}"
         return _wrap_source(tree, dialect, source, pred)
