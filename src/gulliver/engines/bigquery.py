@@ -178,6 +178,10 @@ class BigQueryEngine(Engine):
 
     def md5_int(self, text_expr: str) -> str:
         return f"CAST(CONCAT('0x', SUBSTR(TO_HEX(MD5({text_expr})), 1, 7)) AS INT64)"
+    def regexp_matches(self, expr: str, pattern: str) -> str:
+        """SQL predicate: true when expr contains a match for the dialect regex."""
+        return f"REGEXP_CONTAINS({expr}, {pattern})"
+
 
     def query_columns(self, sql: str) -> list[str]:
         try:

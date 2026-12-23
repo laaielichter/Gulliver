@@ -192,6 +192,10 @@ class SnowflakeEngine(Engine):
 
     def md5_int(self, text_expr: str) -> str:
         return f"TO_NUMBER(SUBSTR(MD5({text_expr}), 1, 7), 'XXXXXXX')"
+    def regexp_matches(self, expr: str, pattern: str) -> str:
+        """SQL predicate: true when expr contains a match for the dialect regex."""
+        return f"REGEXP_LIKE({expr}, {pattern})"
+
 
     def sample_clause(self, fraction: float, seed: int, method: str) -> str:
         from ..sampling import percent_text

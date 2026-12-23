@@ -172,6 +172,10 @@ class PostgresEngine(Engine):
 
     def md5_int(self, text_expr: str) -> str:
         return f"(('x' || SUBSTR(MD5({text_expr}), 1, 7))::bit(28)::bigint)"
+    def regexp_matches(self, expr: str, pattern: str) -> str:
+        """SQL predicate: true when expr contains a match for the dialect regex."""
+        return f"{expr} ~ {pattern}"
+
 
     def sample_clause(self, fraction: float, seed: int, method: str) -> str:
         from ..sampling import percent_text

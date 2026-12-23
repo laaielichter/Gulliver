@@ -8,6 +8,7 @@ the same budget gate as every other query.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -25,6 +26,7 @@ class CheckSpec:
     accepted: dict[str, list[str]] = field(default_factory=dict)
     ranges: dict[str, tuple[float | None, float | None]] = field(default_factory=dict)
     fresh: dict[str, str] = field(default_factory=dict)         # column -> max age, e.g. "24h"
+    patterns: dict[str, str] = field(default_factory=dict)      # column -> regex the value must match
     max_null: dict[str, float] = field(default_factory=dict)    # column -> max NULL share, in percent
     min_rows: int | None = None
     max_change_pct: float | None = None
@@ -33,7 +35,7 @@ class CheckSpec:
 
     def is_empty(self) -> bool:
         return not (self.unique or self.not_null or self.accepted or self.ranges or self.fresh
-                    or self.max_null or self.relationships or self.min_rows is not None
+                    or self.patterns or self.max_null or self.relationships or self.min_rows is not None
                     or self.max_change_pct is not None)
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ class CheckConfig:
 KNOWN_CHECK_KEYS = frozenset({
     "target", "connection", "where", "unique", "not_null", "accepted",
     "range", "ranges", "fresh", "max_null", "min_rows", "max_change_pct", "samples",
+    "match",
 }) | anomaly_mod.CONFIG_KEYS
 
 
@@ -276,12 +279,37 @@ def parse_check_config(name: str, data: dict[str, Any]) -> CheckConfig:
         else:
             raise ConfigError(f"[checks.{name}] max_null must be a table or list, got {type(raw_max_null).__name__}")
 
+    raw_match = data.get("match")
+    match_dict: dict[str, str] = {}
+    if raw_match is not None:
+        if isinstance(raw_match, dict):
+            for col, pattern in raw_match.items():
+                column = str(col).strip()
+                if not isinstance(pattern, str) or not pattern.strip():
+                    raise ConfigError(
+                        f"[checks.{name}] pattern for {column!r} must be a non-empty string, got {pattern!r}"
+                    )
+                match_dict[column] = pattern
+        elif isinstance(raw_match, list):
+            for item in raw_match:
+                if not isinstance(item, str) or "=" not in item:
+                    raise ConfigError(
+                        f"[checks.{name}] match list entry must be 'col=regex', got {item!r}"
+                    )
+                col, _, pattern = item.partition("=")
+                match_dict[col.strip()] = pattern
+        else:
+            raise ConfigError(
+                f"[checks.{name}] match must be a table or list, got {type(raw_match).__name__}"
+            )
+
     spec = CheckSpec(
         unique=unique_keys,
         not_null=not_null_cols,
         accepted=accepted_dict,
         ranges=ranges_dict,
         fresh=fresh_dict,
+        patterns=match_dict,
         max_null=max_null_dict,
         min_rows=min_rows,
         max_change_pct=max_change_pct,
@@ -322,6 +350,8 @@ def merge_specs(base: CheckSpec, override: CheckSpec) -> CheckSpec:
     ranges.update(override.ranges)
     fresh = dict(base.fresh)
     fresh.update(override.fresh)
+    patterns = dict(base.patterns)
+    patterns.update(override.patterns)
     max_null = dict(base.max_null)
     max_null.update(override.max_null)
     relationships = list(base.relationships)
@@ -336,6 +366,7 @@ def merge_specs(base: CheckSpec, override: CheckSpec) -> CheckSpec:
         accepted=accepted,
         ranges=ranges,
         fresh=fresh,
+        patterns=patterns,
         max_null=max_null,
         min_rows=min_rows,
         max_change_pct=max_change_pct,
@@ -378,7 +409,8 @@ def parse_spec(unique: list[str] | None = None, not_null: list[str] | None = Non
                fresh: list[str] | None = None, min_rows: int | None = None,
                max_change_pct: float | None = None,
                max_null: list[str] | None = None,
-               relationships: list[str] | None = None) -> CheckSpec:
+               relationships: list[str] | None = None,
+               patterns: list[str] | None = None) -> CheckSpec:
     """Parse CLI-style strings: unique 'id' or 'a,b'; accepted 'status=new|paid'; range 'amount=0:1000';
     fresh 'ts=24h'; relationship 'user_id=users.user_id'."""
     if min_rows is not None and min_rows < 0:
@@ -386,6 +418,21 @@ def parse_spec(unique: list[str] | None = None, not_null: list[str] | None = Non
     if max_change_pct is not None and not (math.isfinite(max_change_pct) and max_change_pct >= 0):
         raise ValueError(f"max_change needs a finite number, 0 or more, got {max_change_pct!r}")
     spec = CheckSpec(min_rows=min_rows, max_change_pct=max_change_pct)
+    for m in patterns or []:
+        col, sep, pattern = m.partition("=")
+        if not sep or not col.strip():
+            raise UsageError(
+                f"--match needs col=regex, got '{m}'",
+                "Pass --match col=regex, e.g. --match email='^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'.",
+            )
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise UsageError(
+                f"--match for {col.strip()!r} is not a valid regex: {exc}",
+                "Pass a valid regular expression after --match col=.",
+            ) from exc
+        spec.patterns[col.strip()] = pattern
     for u in unique or []:
         spec.unique.append([c.strip() for c in u.split(",") if c.strip()])
     for n in not_null or []:
@@ -495,6 +542,9 @@ def build_sql(engine: Engine, source: str, spec: CheckSpec, where: str | None = 
             conds.append(f"{q(col)} > {hi}")
         add(f"SUM(CASE WHEN {' OR '.join(conds) or 'FALSE'} THEN 1 ELSE 0 END)", "range", col,
             {"min": lo, "max": hi})
+    for col, pattern in spec.patterns.items():
+        add(f"SUM(CASE WHEN {q(col)} IS NOT NULL AND NOT {engine.regexp_matches(q(col), _lit(pattern))} "
+            "THEN 1 ELSE 0 END)", "pattern", col, {"pattern": pattern})
     for col, age in spec.fresh.items():
         add(f"MAX({q(col)})", "freshness", col, {"max_age": age})
     for col, ref in spec.relationships:
@@ -541,6 +591,12 @@ def sample_sql(engine: Engine, source: str, spec: CheckSpec, outcome: dict[str, 
         columns = [column]
         values = ", ".join(_lit(v) for v in spec.accepted[column])
         conditions.append(f"{q(column)} IS NOT NULL AND CAST({q(column)} AS {engine.text_type}) NOT IN ({values})")
+    elif kind == "pattern":
+        columns = [column]
+        pattern = spec.patterns[column]
+        conditions.append(
+            f"{q(column)} IS NOT NULL AND NOT {engine.regexp_matches(q(column), _lit(pattern))}"
+        )
     elif kind == "range":
         columns = [column]
         lo, hi = spec.ranges[column]
@@ -597,11 +653,11 @@ def evaluate(row: dict[str, Any], plan: list[dict], spec: CheckSpec, previous_ro
                 ok = False
                 out["message"] = "The table or query returned no rows."
             out["passed"] = ok
-        elif check in ("unique", "not_null", "accepted_values", "range", "relationship"):
+        elif check in ("unique", "not_null", "accepted_values", "range", "relationship", "pattern"):
             bad = int(value or 0)
             out["failing_rows"] = bad
             out["passed"] = bad == 0
-            for key in ("values", "min", "max", "references"):
+            for key in ("values", "min", "max", "references", "pattern"):
                 if key in item:
                     out[key] = item[key]
         elif check == "null_rate":
