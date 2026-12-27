@@ -22,6 +22,7 @@ class PostgresEngine(Engine):
 
     def __init__(self, connection: Connection, read_only: bool = True, _conn: Any = None):
         super().__init__(connection, read_only)
+        self._busy = False
         if _conn is not None:  # injected (tests)
             self.conn = _conn
             return
@@ -38,6 +39,25 @@ class PostgresEngine(Engine):
             raise EngineError(f"Could not connect to Postgres: {str(exc).splitlines()[0]}") from exc
         if read_only:
             self._run("SET default_transaction_read_only = on")
+
+    def interrupt(self) -> str:
+        """Ask the server to cancel, then look in pg_stat_activity whether this connection still runs something."""
+        if not self._busy:
+            return "nothing_running"
+        import psycopg
+
+        pid = self.conn.info.backend_pid
+        self.conn.cancel()
+        try:
+            with psycopg.connect(self.params["dsn"], autocommit=True, connect_timeout=5) as other:
+                for _ in range(50):
+                    row = other.execute("SELECT state FROM pg_stat_activity WHERE pid = %s", [pid]).fetchone()
+                    if row is None or row[0] != "active":
+                        return "stopped"
+                    time.sleep(0.1)
+        except Exception:      # no second connection allowed: the request itself was sent
+            return "requested"
+        return "unknown"
 
     def close(self) -> None:
         try:
@@ -105,11 +125,13 @@ class PostgresEngine(Engine):
     def plan(self, sql: str, analyze: bool = False, timeout_s: float | None = None) -> Any:
         """EXPLAIN (FORMAT JSON). analyze=True runs the query: the caller passes the budget gate first."""
         options = "ANALYZE, BUFFERS, FORMAT JSON" if analyze else "FORMAT JSON"
+        self._busy = analyze
         if analyze and timeout_s:
             self._run(f"SET statement_timeout = {int(timeout_s * 1000)}")
         try:
             rows = self._run(f"EXPLAIN ({options}) {sql}")
         finally:
+            self._busy = False
             if analyze and timeout_s:
                 try:
                     self._run("SET statement_timeout = 0")
@@ -145,6 +167,7 @@ class PostgresEngine(Engine):
         preview: list[dict[str, Any]] = []
         total = 0
         columns: list[str] = []
+        self._busy = True
         try:
             with self.conn.cursor() as cur:
                 cur.execute(sql)
@@ -160,6 +183,7 @@ class PostgresEngine(Engine):
         except Exception as exc:
             raise EngineError(str(exc).splitlines()[0]) from exc
         finally:
+            self._busy = False
             if timeout_s:
                 try:
                     self._run("SET statement_timeout = 0")

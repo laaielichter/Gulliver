@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 
 import pytest
 
@@ -127,3 +129,50 @@ def test_incremental_savings_on_postgres(pg):
     assert r["strategy"] == "merge_recompute"
     assert r["savings"]["status"] == "ok"
     assert r["savings"]["rows_per_incremental_run"] < r["savings"]["source_rows"]
+
+
+SLOW = "select count(*) from generate_series(1, 100000000000) s where s % 7 = 3"
+
+
+def _active(dsn):
+    import psycopg
+
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        return conn.execute("SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE %s "
+                            "AND pid <> pg_backend_pid()", ["select%100000000000%"]).fetchone()[0]    # not its EXPLAIN
+
+
+def test_cancelling_a_run_stops_the_query_on_the_server(pg, pg_db):
+    from gulliver import cancel, core
+
+    token, answers = cancel.CancelToken(), []
+
+    def agent():
+        marker = cancel.use(token)
+        try:
+            answers.append(core.run(pg, SLOW))
+        finally:
+            cancel.reset(marker)
+
+    thread = threading.Thread(target=agent)
+    thread.start()
+    for _ in range(200):
+        if _active(pg_db):
+            break
+        time.sleep(0.05)
+    assert _active(pg_db) == 1
+    token.cancel_in_background()
+    thread.join(30)
+    assert not thread.is_alive() and _active(pg_db) == 0
+    assert token.wait(10) == "stopped"
+    assert answers[0]["status"] == "error" and answers[0]["reason"] == "cancelled"
+    assert answers[0]["database_query"] == "stopped" and "confirmed" in answers[0]["next_step"]
+    assert core.get_receipt(pg, answers[0]["receipt_id"], fmt="json")["receipt"]["database_query"] == "stopped"
+
+
+def test_nothing_to_cancel(pg):
+    from gulliver import core
+
+    with core._engine(pg, None) as (_, engine):
+        assert engine.interrupt() == "nothing_running"
+        assert engine.execute("select 1 as x", 1).preview == [{"x": 1}]     # and the connection still works

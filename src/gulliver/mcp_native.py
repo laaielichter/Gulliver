@@ -480,7 +480,7 @@ async def _cancellable(work: Any) -> Any:
     try:
         return await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
     except anyio.get_cancelled_exc_class():
-        token.cancel()
+        token.cancel_in_background()    # checking that the query is gone takes a while; the server must go on
         raise
 
 

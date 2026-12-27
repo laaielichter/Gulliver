@@ -211,15 +211,17 @@ class ClickHouseEngine(Engine):
                           bytes_processed=_bytes_read(stream.source, total), cost_usd=self.cost_for(None, elapsed),
                           truncated=total > len(preview))
 
-    def interrupt(self) -> None:
+    def interrupt(self) -> str:
         """KILL QUERY from a second connection. SYNC waits until the server has stopped it."""
         with self._lock:
             query_id = self._query_id
         if query_id is None:
-            return
+            return "nothing_running"
         killer = self._connect()
         try:
             killer.query(f"KILL QUERY WHERE query_id = {_text(query_id)} SYNC")
+            left = killer.query(f"SELECT count() FROM system.processes WHERE query_id = {_text(query_id)}").result_rows
+            return "unknown" if left[0][0] else "stopped"
         finally:
             killer.close()
 

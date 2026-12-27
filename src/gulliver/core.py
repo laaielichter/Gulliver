@@ -46,6 +46,12 @@ def _engine(settings: Settings, connection: str | None, read_only: bool = True) 
         token.attach(engine)
     try:
         yield conn, engine
+    except KeyboardInterrupt:      # Ctrl-C in the CLI: the database does not notice by itself
+        try:
+            engine.interrupt()
+        except Exception:
+            pass
+        raise
     finally:
         if token is not None:
             token.detach(engine)
@@ -497,6 +503,12 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
                 stopped = f"the {fraction:.0%} rung does not fit in {exc}"
                 break
             except EngineError as exc:
+                state = cancel.outcome()
+                if state is not None:
+                    result.update(status="error", error=cancel.MESSAGE, reason="cancelled", database_query=state,
+                                  rungs=rungs, next_step="The rehearsal was cancelled. " + cancel.MEANING[state])
+                    store.save_receipt(result)
+                    return result
                 stopped = f"the {fraction:.0%} rung failed: {guard.scrub_error(settings, conn, sql, dialect, str(exc))}"
                 break
             rungs.append({"fraction": fraction, "elapsed_s": round(res.elapsed_s, 4), "output_rows": res.rows,
@@ -783,6 +795,10 @@ def _run(settings: Settings, sql: str, connection: str | None, max_rows: int | N
         except reservations.OverBudget as exc:
             return finish("block", reservations.next_step(exc), reason=exc.reason)
         except EngineError as exc:
+            state = cancel.outcome()
+            if state is not None:
+                return finish("error", "The run was cancelled. " + cancel.MEANING[state], error=cancel.MESSAGE,
+                              reason="cancelled", database_query=state)
             # engines quote the value that failed: scrub it like a preview before the agent or the receipt sees it
             return finish("error", "The run failed (nothing was returned). Read the error, fix the SQL, preflight again.",
                           error=guard.scrub_error(settings, conn, sql, dialect_for(conn.engine), str(exc)))

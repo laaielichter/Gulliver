@@ -156,9 +156,21 @@ open schema before; the typed schema adds about 200 bytes per tool.
   `isError: true` (mcp 2.x). `block`, `fail`, `needs_rehearsal` and `needs_approval` are answers, so they keep
   `isError: false`. `structuredContent` and the text block are the same as before in both cases.
 - **Cancelling.** When the client sends `notifications/cancelled` for a `gulliver_run`, `gulliver_rehearse`,
-  `gulliver_profile`, `gulliver_query`, `gulliver_explain`, `gulliver_test` or `gulliver_verify_answer` call, the server interrupts the
-  DuckDB query instead of letting it finish in the background. Postgres, BigQuery and Snowflake queries still
-  run until their own timeout.
+  `gulliver_profile`, `gulliver_query`, `gulliver_explain`, `gulliver_test` or `gulliver_verify_answer` call, the server stops the
+  query in the database instead of letting it finish in the background, and the receipt says what became of it in
+  `database_query`:
+
+  | Engine | How | Best outcome |
+  |---|---|---|
+  | DuckDB | interrupt | `stopped` (LIVE TESTED) |
+  | Postgres | cancel request, then a look in `pg_stat_activity` | `stopped` (LIVE TESTED) |
+  | ClickHouse | `KILL QUERY ... SYNC`, then a look in `system.processes` | `stopped` (LIVE TESTED) |
+  | BigQuery | `jobs.cancel`, then wait until the job is `DONE` | `stopped` (MOCK TESTED) |
+  | Snowflake | `SYSTEM$CANCEL_ALL_QUERIES` for Gulliver's own session | `requested` (MOCK TESTED) |
+
+  `unknown` means Gulliver could not confirm it: the query may still run and may still cost money. On an engine that
+  bills money a stopped query is booked in the ledger at its estimated cost (`kind: interrupted`), because BigQuery can
+  bill a cancelled job up to its full cost. Ctrl-C in the CLI stops the query in the same way.
 
 ## HTTP off loopback
 

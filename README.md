@@ -51,7 +51,7 @@ An open-source MCP server and CLI that gives AI agents a dress rehearsal for SQL
 > GP001-GP004 and exposures in `impact` and `review`, and custom patterns and `deny_columns` for the result guard.
 > Fixed: the result guard and lint are fast on long cells and wide SELECTs, SQL can no longer read
 > `gulliver.toml` or secret files through DuckDB, table names that need quotes work, HTTP on a non-loopback host
-> needs a token, MCP tools refuse unknown arguments, and cancelling a call stops the DuckDB query. See the
+> needs a token, MCP tools refuse unknown arguments, and cancelling a call stops the query in the database. See the
 > [changelog](https://github.com/laaielichter/Gulliver/blob/main/CHANGELOG.md).
 >
 > **In 0.4.0:** data quality checks you define once in `gulliver.toml` and run in CI with
@@ -1153,8 +1153,6 @@ Ideas for what comes next, not promises. Each one is open for help:
 - GS005: look up the user functions a Postgres query calls in `pg_proc`, and block those in untrusted languages or
   with `SECURITY DEFINER`. It needs a live-server test setup.
 - More same-rows rewrites in `gulliver_fix`, and more `--verify` coverage (window functions with ties are skipped today).
-- Stopping the engine job when a run or rehearsal is cancelled from the MCP client, on Postgres, BigQuery and
-  Snowflake (DuckDB queries are interrupted today).
 - Databricks and ClickHouse engines.
 
 Have a case where an agent's SQL went wrong at scale? [Open an issue](https://github.com/laaielichter/Gulliver/issues/new/choose).

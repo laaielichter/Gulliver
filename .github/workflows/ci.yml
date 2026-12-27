@@ -77,7 +77,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,postgres]"
       - name: Live Postgres tests
-        run: python -m pytest -q tests/test_postgres_live.py -rs
+        run: python -m pytest -q tests/test_postgres_live.py tests/test_runaway.py -rs
 
   clickhouse:
     runs-on: ubuntu-latest

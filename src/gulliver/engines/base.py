@@ -98,8 +98,10 @@ class Engine(ABC):
     def close(self) -> None:  # pragma: no cover - trivial
         pass
 
-    def interrupt(self) -> None:
-        """Stop the query that is running now, from another thread. Engines that cannot do it do nothing."""
+    def interrupt(self) -> str:
+        """Stop the query that is running now, from another thread, and say what is known about it afterwards:
+        one of the outcomes in cancel.py. Engines that can ask the database whether it is gone do so."""
+        return "unsupported"
 
     def __enter__(self):
         return self

@@ -354,7 +354,7 @@ def test_postgres_live_application_name(state):
     s = load_settings(dsn=os.environ["GULLIVER_TEST_PG_DSN"])
     with use(Identity("pg-agent")):
         res = core.run(s, "select application_name from pg_stat_activity where pid = pg_backend_pid()")
-    assert res["status"] == "ok", res
+    assert res["status"] in ("ok", "warn"), res      # warn: the result guard remarks on the look of the id
     assert res["preview"][0]["application_name"] == f"gulliver:{res['receipt_id']}:pg-agent"
 
 

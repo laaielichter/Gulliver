@@ -80,8 +80,9 @@ class DuckDBEngine(Engine):
         except Exception:  # pragma: no cover
             pass
 
-    def interrupt(self) -> None:
+    def interrupt(self) -> str:
         self.con.interrupt()
+        return "stopped"    # in this process: the running call raises, and nothing else keeps going
 
     # -- metadata ------------------------------------------------------------------
     def _columns(self, database: str, schema: str, table: str) -> list[dict[str, Any]]:

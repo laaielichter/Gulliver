@@ -139,7 +139,8 @@ def _recover(store: Store, holds: dict[str, dict[str, Any]]) -> None:
             "at": iso(now_utc()), **{k: hold[k] for k in ("agent", "session", "task") if hold.get(k)},
             "kind": "interrupted", "assumed": True, "connection": hold.get("connection"),
             "engine": hold.get("engine"), "sql_hash": hold.get("sql_hash"), "cost_usd": hold.get("usd") or 0.0,
-            "started_at": hold.get("at"), "hold": hold_id})
+            "started_at": hold.get("at"), "hold": hold_id,
+            **({"database_query": hold["database_query"]} if hold.get("database_query") else {})})
 
 
 def _sum(items: Any, key: str = "usd") -> float:
@@ -222,11 +223,14 @@ def reserve(settings: Settings, engine: Any, *, cost: float | None, kind: str, c
 
 
 def _drop(store: Store, hold: Hold, assume_spent: bool) -> None:
+    state = cancel.outcome() if assume_spent else None     # may wait for the database: not while holding the lock
     with _book(store) as holds:
         entry = holds.get(hold.id or "")
         if entry is None:
             return
         if assume_spent:
+            if state is not None:
+                entry["database_query"] = state
             entry["expires_at"] = iso(now_utc() - timedelta(seconds=1))
             _recover(store, holds)
         else:

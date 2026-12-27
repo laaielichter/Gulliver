@@ -32,6 +32,7 @@ class SnowflakeEngine(Engine):
 
     def __init__(self, connection: Connection, read_only: bool = True, _conn: Any = None):
         super().__init__(connection, read_only)
+        self._busy = False
         self.credits_per_hour = float(self.params.get("credits_per_hour", 1))
         self.credit_usd = float(self.params.get("credit_usd", 3.0))
         if _conn is not None:
@@ -57,6 +58,14 @@ class SnowflakeEngine(Engine):
             self.conn = snowflake.connector.connect(**kwargs)
         except Exception as exc:
             raise EngineError(f"Could not connect to Snowflake: {str(exc).splitlines()[0]}") from exc
+
+    def interrupt(self) -> str:
+        """Cancel everything in this session, which is Gulliver's own and runs one query. The id of a running query is
+        not known yet, so its end cannot be looked up."""
+        if not self._busy:
+            return "nothing_running"
+        self._run("SELECT SYSTEM$CANCEL_ALL_QUERIES(%s)", [int(self.conn.session_id)])
+        return "requested"
 
     def close(self) -> None:
         try:
@@ -130,6 +139,7 @@ class SnowflakeEngine(Engine):
         total = 0
         columns: list[str] = []
         query_id = None
+        self._busy = True
         try:
             cur = self.conn.cursor()
             try:
@@ -148,6 +158,8 @@ class SnowflakeEngine(Engine):
                 cur.close()
         except Exception as exc:
             raise EngineError(str(exc).splitlines()[0]) from exc
+        finally:
+            self._busy = False
         elapsed = time.perf_counter() - start
         scanned = None
         if query_id:

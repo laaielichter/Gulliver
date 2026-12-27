@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
 from ..config import Connection
@@ -31,6 +32,8 @@ class BigQueryEngine(Engine):
 
     def __init__(self, connection: Connection, read_only: bool = True, _client: Any = None):
         super().__init__(connection, read_only)
+        self._job: Any = None            # the job that runs now
+        self._stop = False               # cancelled before the job had an id
         self.price_per_tib = float(self.params.get("price_per_tib_usd", 6.25))
         if _client is not None:
             self.client = _client
@@ -158,17 +161,43 @@ class BigQueryEngine(Engine):
         return int(usd / self.price_per_tib * TIB)
 
     # -- execution -----------------------------------------------------------------
+    def interrupt(self) -> str:
+        """jobs.cancel, then wait for the job to be DONE. BigQuery may bill a cancelled job up to its full cost."""
+        self._stop = True
+        job = self._job
+        return "nothing_running" if job is None else self._cancel(job)
+
+    @staticmethod
+    def _cancel(job: Any) -> str:
+        job.cancel()
+        for _ in range(50):
+            job.reload()
+            if str(getattr(job, "state", "")).upper() == "DONE":
+                return "stopped"
+            time.sleep(0.2)
+        return "unknown"
+
     def execute(self, sql: str, preview_rows: int, timeout_s: float | None = None,
                 max_bytes_billed: int | None = None) -> ExecResult:
         cfg: dict[str, Any] = {"use_query_cache": False}
         if max_bytes_billed:
             cfg["maximum_bytes_billed"] = int(max(max_bytes_billed, MIN_BILLED_PER_TABLE))
+        if timeout_s:      # without it a job runs on after the client has given up waiting
+            cfg["job_timeout_ms"] = int(timeout_s * 1000)
         if self.tags:  # job labels show up in INFORMATION_SCHEMA.JOBS and the billing export
             cfg["labels"] = job_labels(self.tags)
         start = time.perf_counter()
         try:
-            job = self.client.query(sql, job_config=self._job_config(**cfg))
-            result = job.result(timeout=timeout_s, page_size=10_000)
+            self._stop = False
+            job = self._job = self.client.query(sql, job_config=self._job_config(**cfg))
+            if self._stop:
+                self._cancel(job)
+                raise EngineError("Cancelled before the query started.")
+            try:
+                result = job.result(timeout=timeout_s, page_size=10_000)
+            except FutureTimeout as exc:
+                raise EngineError(f"Stopped after {timeout_s:.0f}s (time limit). The job in BigQuery: "
+                                  f"{self._cancel(job)}.") from exc
             columns = [f.name for f in (getattr(result, "schema", None) or [])]
             preview: list[dict[str, Any]] = []
             total = 0
@@ -177,8 +206,12 @@ class BigQueryEngine(Engine):
                     values = list(row.values()) if hasattr(row, "values") else list(row)
                     preview.append({c: _jsonable(v) for c, v in zip(columns, values, strict=False)})
                 total += 1
+        except EngineError:
+            raise
         except Exception as exc:
             raise EngineError(_bq_error(exc)) from exc
+        finally:
+            self._job = None
         billed = getattr(job, "total_bytes_billed", None)
         processed = getattr(job, "total_bytes_processed", None)
         return ExecResult(columns=columns, preview=preview, rows=total, elapsed_s=time.perf_counter() - start,
