@@ -413,6 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unique", action="append", help="Key that must be unique; 'a,b' for composite (repeatable)")
     p.add_argument("--not-null", action="append", help="Comma-separated columns (repeatable)")
     p.add_argument("--accepted", action="append", help="col=a|b|c (repeatable)")
+    p.add_argument("--match", action="append", help="col=regex: value must match the regex (repeatable)")
     p.add_argument("--range", action="append", dest="ranges", help="col=min:max (repeatable)")
     p.add_argument("--fresh", action="append", help="col=24h (repeatable)")
     p.add_argument("--min-rows", type=int)
@@ -707,6 +708,7 @@ def _main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                         args.unique,
                         args.not_null,
                         args.accepted,
+                        args.match,
                         args.ranges,
                         args.fresh,
                         args.min_rows is not None,
@@ -717,7 +719,7 @@ def _main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                     if check_flags_passed:
                         parser.error(
                             "do not pass check flags (--where, --unique, --not-null, --accepted, "
-                            "--range, --fresh, --max-null, --relationship, --min-rows, --max-change) when using --all."
+                            "--range, --match, --fresh, --max-null, --relationship, --min-rows, --max-change) when using --all."
                         )
                     result = features.check_all(settings, connection=conn, samples=args.samples)
                 else:
@@ -728,7 +730,7 @@ def _main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                                             ranges=args.ranges, fresh=args.fresh, min_rows=args.min_rows,
                                             max_change_pct=args.max_change, samples=args.samples,
                                             max_null=args.max_null, relationships=args.relationships,
-                                            anomaly=args.anomaly)
+                                            patterns=args.match, anomaly=args.anomaly)
             return _emit(result, args.json)
         if args.command == "calibration":
             from .calibration import calibration, render_calibration
