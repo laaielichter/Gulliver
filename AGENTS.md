@@ -143,6 +143,11 @@ the query keeps or drops whole groups (`HAVING`, `QUALIFY`, a filter on a window
 how many pass. Do not make up a number; if the count matters, run the query inside the budget. A `value` of 0 with a
 `high` above 0 means nothing was found in the sample, not that nothing is there.
 
+With `adaptive: true` (CLI `--adaptive`) Gulliver picks the sample sizes itself: about 1% for a plain filter or join, up
+to 30% for groups and rare matches. Prefer it when a full scan is expensive or the query is simple. `adaptive.stopped`
+is `reliable`, `small`, `no_gain`, `cannot_tell`, `max_fraction` or `budget`; after `no_gain` or `cannot_tell` another
+rehearsal will not tell you more.
+
 ## Rules you cannot change
 
 - Only one statement per call. Only SELECT, or CREATE/INSERT ... SELECT when a human enabled writes.

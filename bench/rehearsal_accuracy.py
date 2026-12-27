@@ -14,6 +14,7 @@ Reported per category:
   med_err   median of |predicted - truth| / truth, on cases with truth > 0
   p95_err   95th percentile of the same
   width     median of high / low, so a range cannot win by being huge
+  read      mean share of the sampled table that all rungs together read
 """
 
 from __future__ import annotations
@@ -126,7 +127,9 @@ def queries(rows: int, cfg: dict) -> list[tuple[str, str]]:
 
 
 def summarize(cases: list[dict]) -> dict:
+    everything = cases
     total, cases = len(cases), [c for c in cases if c["predicted"] is not None]
+    read = statistics.mean(c.get("read", 0.14) for c in everything)
     errors = sorted(abs(c["predicted"] - c["truth"]) / c["truth"] for c in cases
                     if c["truth"])
     sure = [c for c in cases if c["confidence"] == "high"]
@@ -136,10 +139,10 @@ def summarize(cases: list[dict]) -> dict:
             "said_high": len(sure), "high_cov": sum(c["hit"] for c in sure) / len(sure) if sure else None,
             "med_err": statistics.median(errors) if errors else None,
             "p95_err": errors[min(len(errors) - 1, math.ceil(0.95 * len(errors)) - 1)] if errors else None,
-            "width": statistics.median(widths) if widths else None}
+            "width": statistics.median(widths) if widths else None, "read": read}
 
 
-def measure(split: str) -> list[dict]:
+def measure(split: str, adapt: bool = False) -> list[dict]:
     from gulliver import core
     from gulliver.config import load_settings
 
@@ -155,7 +158,7 @@ def measure(split: str) -> list[dict]:
                 truth = con.execute(f"select count(*) from ({sql})").fetchone()[0]
                 con.close()
                 for seed in cfg["seeds"]:
-                    res = core.rehearse(settings, sql, seed=seed)
+                    res = core.rehearse(settings, sql, seed=seed, **({"adapt": True} if adapt else {}))
                     pred = (res.get("prediction") or {}).get("output_rows")
                     if pred is None:
                         raise SystemExit(f"no prediction: {res.get('error') or res.get('next_step')}\n{sql}")
@@ -166,6 +169,8 @@ def measure(split: str) -> list[dict]:
                                   "predicted": pred["value"], "low": low, "high": high,
                                   "confidence": pred["confidence"],
                                   "rungs": [r["output_rows"] for r in res["rungs"]],
+                                  "read": sum(r["fraction"] for r in res["rungs"]),
+                                  "stopped": (res.get("adaptive") or {}).get("stopped"),
                                   "hit": low is not None and high is not None and low <= truth <= high})
     return cases
 
@@ -173,21 +178,22 @@ def measure(split: str) -> list[dict]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--split", choices=sorted(SPLITS), default="dev")
+    parser.add_argument("--adaptive", action="store_true", help="rehearse with adaptive steps instead of the ladder")
     parser.add_argument("--json", action="store_true", help="print every case as JSON instead of the table")
     args = parser.parse_args()
-    cases = measure(args.split)
+    cases = measure(args.split, args.adaptive)
     if args.json:
         print(json.dumps(cases))
         return
     groups = {c["category"]: [x for x in cases if x["category"] == c["category"]] for c in cases}
     print(f"split {args.split}: {len(cases)} rehearsals\n")
-    print("| Category | Cases | Refused | In range | Said high | High in range | Median error | p95 error | Width |")
-    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    print("| Category | Cases | Refused | In range | Said high | High in range | Median error | p95 error | Width | Read |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for name, group in [*groups.items(), ("all", cases)]:
         s = summarize(group)
         pct = [f"{s[k]:.1%}" if s[k] is not None else "-" for k in ("cover", "high_cov", "med_err", "p95_err")]
         width = f"x{s['width']:.1f}" if s["width"] else "-"
-        cells = [name, s["cases"], s["refused"], pct[0], s["said_high"], *pct[1:], width]
+        cells = [name, s["cases"], s["refused"], pct[0], s["said_high"], *pct[1:], width, f"{s['read']:.1%}"]
         print("| " + " | ".join(str(c) for c in cells) + " |")
 
 

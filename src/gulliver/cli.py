@@ -316,6 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("rehearse", help="Run on 1%%, 3%%, 10%% samples and predict the full run")
     _add_sql_args(p)
     p.add_argument("--fractions", help="Comma-separated, e.g. 0.01,0.03,0.1")
+    p.add_argument("--adaptive", action="store_true",
+                   help="Start at 1%% and let each result decide the next step; stops when the prediction is good "
+                        "enough or when more data would not help")
+    p.add_argument("--max-fraction", type=float, default=0.3, help="Largest step --adaptive may take (default 0.3)")
     p.add_argument("--sample", choices=["largest", "all"], default="largest",
                    help="largest: sample the first occurrence of the largest table, read everything else in full "
                         "(default, unbiased for joins); all: sample every table and occurrence, each with its own "
@@ -784,7 +788,8 @@ def _main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                     )
                     return _emit({"status": "error", "error": err_msg, "next_step": next_msg}, args.json)
             result = core.rehearse(settings, _read_sql(args), connection=conn, fractions=fractions,
-                                   sample=args.sample, method=args.method, seed=args.seed)
+                                   sample=args.sample, method=args.method, seed=args.seed, adapt=args.adaptive,
+                                   max_fraction=args.max_fraction)
         elif args.command == "run":
             result = core.run(settings, _read_sql(args), connection=conn, max_rows=args.max_rows,
                               allow_write=args.allow_write)

@@ -483,6 +483,13 @@ mean use actual/predicted, and the worst ratio is the one farthest from 1 on a m
 A zero prediction counts toward range coverage when it has bounds, but it has no ratio.
 Use `--json` or read the default report at `gulliver://calibration` in MCP.
 
+**Adaptive steps.** `gulliver rehearse SQL --adaptive` (MCP: `adaptive: true`) starts at 1% and lets each result decide
+what to read next, up to 30% (`--max-fraction`). It stops when the prediction is good enough, when the result is small
+anyway, when more data would not help, or when the budget or time limit is reached; `adaptive.stopped` and
+`adaptive.why` say which. On 1,146 held-out rehearsals, scans, filters and joins needed 1.4% of the table instead of 14%
+with the same coverage. `GROUP BY` and `DISTINCT` read more (25%) and got `high` confidence every time instead of 46% of
+the time. The fixed ladder stays the default.
+
 By default only the **largest** table is sampled and the others stay complete, which keeps key joins honest.
 When the query reads that table more than once (a self-join, an `IN (SELECT ...)` on the same table, a CTE used
 twice), only the first occurrence is sampled and the others are read in full on every rung. Two samples of one
@@ -1018,7 +1025,7 @@ gulliver fix SQL [--dialect D] [--mode safe|all] [--limit N] [-o PATH]   rewrite
 gulliver fix SQL --verify [--cases 200] [--seed 0] [--timezone TZ]      test every rewrite on generated data
 gulliver fix --check | --write PATH...                                  same-rows rewrites in files (CI)
 gulliver preflight SQL                estimate + lint + gate, no execution
-gulliver rehearse SQL [--fractions 0.01,0.03,0.1] [--sample largest|all] [--method auto|system|bernoulli]
+gulliver rehearse SQL [--fractions 0.01,0.03,0.1 | --adaptive [--max-fraction 0.3]] [--sample largest|all] [--method auto|system|bernoulli]
 gulliver run SQL [--max-rows N] [--allow-write]
 gulliver receipt [ID|latest] [--format markdown|json] [-o PATH]
 gulliver receipt --list [--limit 20] [--status S] [--action A] [--connection C] [--json]

@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from . import __version__, cancel, guard, reservations
+from . import __version__, adaptive, cancel, guard, reservations
 from .config import ConfigError, Connection, Settings
 from .engines import Engine, EngineError, TableInfo, dialect_for, get_engine
 from .extrapolate import BANDS, Fit, fit_output_rows, fit_power_law, overall_confidence
@@ -353,10 +353,20 @@ def _repeated_tables(statement: Statement, dialect: str, only: set[str] | None) 
 
 def rehearse(settings: Settings, sql: str, connection: str | None = None,
              fractions: list[float] | None = None, sample: str = "largest", method: str = "auto",
-             seed: int = 42, progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
-    """`progress(done, total, message)` is called after each rung (the MCP server turns it into notifications)."""
+             seed: int = 42, progress: Callable[[int, int, str], None] | None = None,
+             adapt: bool = False, max_fraction: float = adaptive.MAX_FRACTION) -> dict[str, Any]:
+    """`progress(done, total, message)` is called after each rung (the MCP server turns it into notifications).
+
+    adapt=True: start at 1% and let each result decide the next step, up to `max_fraction` (see adaptive.py)."""
+    if adapt and fractions:
+        return _error("adaptive and fractions exclude each other.",
+                      "Leave --fractions out to let Gulliver choose the steps, or leave --adaptive out.")
+    if isinstance(max_fraction, bool) or not 0.01 <= max_fraction < 1:
+        return _error(f"--max-fraction must be at least 0.01 and below 1, got {max_fraction}.",
+                      "For example --adaptive --max-fraction 0.3.")
     try:
-        return _rehearse(settings, sql, connection, fractions, sample, method, seed, progress)
+        return _rehearse(settings, sql, connection, fractions, sample, method, seed, progress,
+                         max_fraction if adapt else None)
     except ConfigError as exc:
         return _error(str(exc))
     except EngineError as exc:
@@ -365,7 +375,8 @@ def rehearse(settings: Settings, sql: str, connection: str | None = None,
 
 def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: list[float] | None,
               sample: str, method: str, seed: int,
-              progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
+              progress: Callable[[int, int, str], None] | None = None,
+              max_fraction: float | None = None) -> dict[str, Any]:
     budget = settings.budget
     store = _store(settings)
     conn = settings.connection(connection)
@@ -434,8 +445,17 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
         baseline = engine.baseline_latency()
         rungs: list[dict[str, Any]] = []
         stopped: str | None = None
+        shape = output_shape(statement.select, dialect, only, first_only=(sample == "largest"))
 
-        for fraction in fracs:
+        def rows_fit_of(done: list[dict[str, Any]]) -> Fit:
+            return fit_output_rows([r["fraction"] for r in done], [r["output_rows"] for r in done], shape.kind,
+                                   shape.limit, shape.joins, row_sample=(chosen == "bernoulli"))
+
+        choice: adaptive.Choice | None = None
+        todo = list(fracs) if max_fraction is None else [adaptive.STEPS[0]]
+
+        while todo:
+            fraction = todo.pop(0)
             sampled_sql, sampled_tables = sample_query(
                 statement.select, dialect,
                 lambda ref, occ, f=fraction: engine.sample_clause_for(ref, f, _occurrence_seed(seed, occ), chosen),
@@ -482,7 +502,17 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
             rungs.append({"fraction": fraction, "elapsed_s": round(res.elapsed_s, 4), "output_rows": res.rows,
                           "bytes": res.bytes_processed, "cost_usd": cost, "sampled_tables": sampled_tables})
             if progress is not None:
-                progress(len(rungs), len(fracs), f"{fraction:.0%} sample: {res.rows:,} rows in {res.elapsed_s:.2f}s")
+                progress(len(rungs), len(rungs) + len(todo) + (max_fraction is not None),
+                         f"{fraction:.0%} sample: {res.rows:,} rows in {res.elapsed_s:.2f}s")
+
+            if max_fraction is not None:
+                done = [r["fraction"] for r in rungs]
+                choice = adaptive.next_fraction(
+                    done, [r["output_rows"] for r in rungs], rows_fit_of(rungs),
+                    fit_power_law("runtime_s", done, [r["elapsed_s"] for r in rungs], offset=baseline),
+                    budget.max_runtime_s, max_fraction, small_rows=budget.max_output_rows)
+                if choice.fraction is not None:
+                    todo = [choice.fraction]
 
     if not rungs:
         result.update(status="error", error=f"No rung could run: {stopped}", lint=[f.as_dict() for f in findings],
@@ -490,11 +520,9 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
         return result
 
     fs = [r["fraction"] for r in rungs]
-    shape = output_shape(statement.select, dialect, only, first_only=(sample == "largest"))
     fits: list[Fit] = [
         fit_power_law("runtime_s", fs, [r["elapsed_s"] for r in rungs], offset=baseline),
-        fit_output_rows(fs, [r["output_rows"] for r in rungs], shape.kind, shape.limit, shape.joins,
-                        row_sample=(chosen == "bernoulli")),
+        rows_fit_of(rungs),
     ]
     if any(r["bytes"] for r in rungs):
         fits.append(fit_power_law("bytes", fs, [r["bytes"] for r in rungs]))
@@ -637,6 +665,9 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
         warnings=warn,
         next_step=next_step,
     )
+    if max_fraction is not None and choice is not None:
+        result["adaptive"] = {"stopped": "budget" if stopped else choice.code, "why": stopped or choice.why,
+                              "steps": fs, "read_fraction": round(sum(fs), 4), "max_fraction": max_fraction}
     if table_notes:
         result["notes"] = table_notes
     store.save_receipt(result)

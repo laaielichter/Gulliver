@@ -79,7 +79,25 @@ left out of the other columns.
 | join on an expression | 15 | 100.0% | 100.0% | 100.0% of 10 | 100.0% of 10 | 1.6% | 0.4% |
 | all | 425 | 57.9% | 95.9% | 58.5% of 253 | 100.0% of 155 | 28.9% | 5.4% |
 
-### What is still weak
+## Does choosing the samples adaptively help?
+
+The same two splits, fixed ladder against `--adaptive` (add `--adaptive` to the commands above). "Read" is the share of
+the sampled table that all steps together read.
+
+| Queries | Cases | Read fixed | Read adaptive | In range fixed | adaptive | Said "high" fixed | adaptive | Median error fixed | adaptive |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| scans, filters, joins, LIMIT, HAVING | 405 | 14.0% | 1.4% | 99.4% | 99.1% | 71.1% | 71.1% | 0.5% | 1.9% |
+| `GROUP BY` and `DISTINCT` with many keys | 279 | 14.0% | 25.4% | 99.3% | 100.0% | 45.9% | 100.0% | 5.3% | 1.4% |
+| rare matches | 201 | 14.0% | 15.8% | 100.0% | 99.5% | 7.0% | 20.4% | 42.9% | 40.2% |
+| everything else | 261 | 14.0% | 13.8% | 100.0% | 100.0% | 27.6% | 27.6% | 26.4% | 28.8% |
+| all | 1146 | 14.0% | 12.6% | 99.6% | 99.6% | 43.8% | 59.3% | 2.7% | 3.7% |
+
+So it is not a free win: plain queries read ten times less and get a slightly larger error, groups read more and get a
+better answer. The step rules were tuned on `dev`. The first run on these splits showed that query forms with unknown
+growth went on to 64% without getting much better; they now stop at 10%, and this table is from after that change. (The
+fixed-ladder column is higher than in the tables above because of the two fixes described there.)
+
+## What is still weak
 
 - **Rare events stay uncertain.** The range is now honest, but the predicted value itself can be far off when a
   sample holds 0 to 20 matches. A larger fraction is the only cure.
