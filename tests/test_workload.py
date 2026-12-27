@@ -224,6 +224,7 @@ class FakeJob:
         self.total_bytes_processed = processed
         self.total_bytes_billed = processed
         self.referenced_tables = [object()]
+        self._properties = {"statistics": {"query": {"totalBytesProcessedAccuracy": "PRECISE"}}}
         self._rows, self._names = list(rows), list(names)
 
     def result(self, timeout=None, page_size=None):

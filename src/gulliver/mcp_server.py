@@ -223,7 +223,7 @@ def build_server(toolset: str | None = None) -> Any:
     @server.tool(name="gulliver_preflight", annotations=READ_ONLY,
                  description="Estimate bytes, rows and money for a query WITHOUT running it (BigQuery dry-run, EXPLAIN "
                              "elsewhere; free), plus scale lint and the budget verdict. Every estimate says how "
-                             "exact it is (exact, upper_bound or heuristic). status is ok, warn, block, "
+                             "exact it is (exact, upper_bound, lower_bound, heuristic or unknown). status is ok, warn, block, "
                              "needs_rehearsal or needs_approval, with next_step. Always call before gulliver_run. "
                              "Use gulliver_rehearse instead when the estimate is a heuristic or joins may multiply "
                              "rows. Logs a receipt for gulliver_receipt.")

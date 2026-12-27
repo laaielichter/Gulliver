@@ -12,6 +12,7 @@ from ..config import Connection
 # Accuracy labels, from most to least trustworthy.
 EXACT = "exact"              # the engine itself reports what it will bill / scan
 UPPER_BOUND = "upper_bound"  # the engine reports what it may read; the real run is <= this
+LOWER_BOUND = "lower_bound"  # the engine reports what it will read at least; the real run can be more
 HEURISTIC = "heuristic"      # Gulliver's own estimate from metadata and plan shape
 UNKNOWN = "unknown"
 

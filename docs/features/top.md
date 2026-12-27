@@ -82,7 +82,7 @@ The JSON has the same data per group: `fingerprint`, `calls`, `calls_per_day`, `
 
 - Only rewrites that return exactly the same rows are offered (the `safe` mode of `gulliver fix`). The date
   rewrite needs the column type from the connection's metadata.
-- A saving is labeled `exact` only when both estimates are the engine's own exact numbers (BigQuery dry runs).
+- A saving is labeled `exact` only when both estimates are the engine's own exact numbers (BigQuery dry runs that BigQuery itself calls precise; not on clustered tables).
   Everything else is `heuristic`. Runtime savings are always `heuristic`: they assume runtime falls with bytes.
 - When the estimate does not move (DuckDB native tables, no partitions), Gulliver says so and claims no saving.
 - Every history query is budget-gated, capped by the engine where it can be (BigQuery `maximum_bytes_billed`) and

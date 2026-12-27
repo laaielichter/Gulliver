@@ -38,7 +38,7 @@ MAX_MARKDOWN = 60_000  # GitHub comments stop at 65,536 characters
 SKIP_RULES = frozenset({"GV002"})
 FLAG_KINDS = ("cost", "breaking", "breaking_with_downstream", "new_lint_error", "new_lint_warning", "superlinear",
               "not_compiled", "project_rule", "exposure")
-ACCURACY_ORDER = ["exact", "upper_bound", "heuristic", "unknown"]
+ACCURACY_ORDER = ["exact", "upper_bound", "lower_bound", "heuristic", "unknown"]
 CLAUSES = {"with": "WITH (CTEs)", "with_": "WITH (CTEs)", "from": "FROM", "from_": "FROM", "joins": "JOIN",
            "where": "WHERE", "group": "GROUP BY", "having": "HAVING", "qualify": "QUALIFY", "distinct": "DISTINCT",
            "limit": "LIMIT", "offset": "OFFSET", "order": "ORDER BY", "laterals": "LATERAL", "pivots": "PIVOT"}

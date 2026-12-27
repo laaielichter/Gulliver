@@ -287,7 +287,7 @@ measured in this repository. Open an issue if something here is wrong or out of 
 
 | | Gulliver 0.6 | cost-guard-mcp | Postgres MCP Pro | MCP Toolbox / BigQuery MCP | DBHub | Supabase MCP | Altimate Code |
 |---|---|---|---|---|---|---|---|
-| Cost estimate before running | ✓ labeled exact (BigQuery), upper bound (Snowflake), heuristic (DuckDB, Postgres) | ✓ labeled precise / upper bound / heuristic | EXPLAIN only | – (row and time limits) | – | – | FinOps history (Snowflake-first) |
+| Cost estimate before running | ✓ labeled exact or upper bound (BigQuery, as it reports itself), upper bound (Snowflake), heuristic (DuckDB, Postgres) | ✓ labeled precise / upper bound / heuristic | EXPLAIN only | – (row and time limits) | – | – | FinOps history (Snowflake-first) |
 | Enforced budget | ✓ per query, day, bytes, runtime, agent, session | ✓ per call | time limit | – | rows, timeout | – | – |
 | Rehearse on samples, predict the full run | ✓ | – | – | – | – | – | – |
 | Auto-fix with a same-rows guarantee | ✓ checked against column types, tested with `--verify` | – | – | – | – | – | anti-pattern rules, no same-rows label |
@@ -309,7 +309,7 @@ measured in this repository. Open an issue if something here is wrong or out of 
 | SARIF / PR annotations | ✓ SARIF, GitHub, GitLab, JUnit | ✓ SARIF, GitHub, GitLab | ✓ GitHub | Markdown comment | PR comment | PR comment |
 | Inline ignores, per-rule severity | ✓ | ✓ | ✓ | – | – | – |
 | Autofix that keeps the same rows | ✓ same-rows only, checked by re-parsing | style fixes | – | – | – | – |
-| Cost change per PR | ✓ BigQuery exact, other engines estimated | – | – | ✓ BigQuery | – | – |
+| Cost change per PR | ✓ BigQuery dry run, other engines estimated | – | – | ✓ BigQuery | – | – |
 | Row growth (fan-out) per PR | ✓ with `--rehearse` | – | – | – | – | – |
 | Downstream impact | ✓ column-level, SQL models and dbt | – | – | – | ✓ lineage diff | ✓ including BI tools |
 | Data diff | ✓ CLI, also across engines | – | – | – | ✓ two builds | ✓ |
@@ -346,12 +346,15 @@ What Gulliver does **not** do: run your pipelines, replace dbt, or give you a ho
 | Engine | Estimate before running | Sampling | Money model | Status |
 |---|---|---|---|---|
 | DuckDB (files, Parquet, CSV, in-memory) | EXPLAIN + metadata (heuristic) | `TABLESAMPLE` system/bernoulli, seeded | free (time is the budget) | tested in CI |
-| BigQuery | dry run: **exact** bytes | `TABLESAMPLE SYSTEM` | on-demand $/TiB, plus a hard `maximum_bytes_billed` cap | beta, tested with fakes |
+| BigQuery | dry run: bytes, labeled `exact` or, on clustered tables, `upper_bound` | `TABLESAMPLE SYSTEM` | on-demand $/TiB, plus a hard `maximum_bytes_billed` cap | beta, tested with fakes |
 | Snowflake | `EXPLAIN USING JSON`: bytes and partitions (upper bound) | `SAMPLE SYSTEM ... SEED` | warehouse credits x runtime | beta, tested with fakes |
 | PostgreSQL | `EXPLAIN (FORMAT JSON)` (heuristic), partition-aware sizes | `TABLESAMPLE ... REPEATABLE` | self-hosted (time and bytes are the budget) | tested in CI against a live Postgres 16 |
 
 Install the drivers you need: `pip install "gulliver-mcp[bigquery]"`, `[snowflake]`, `[postgres]` or `[all]`.
-Every estimate says how much to trust it: `exact`, `upper_bound` or `heuristic`. A heuristic is never called exact.
+Every estimate says how much to trust it: `exact`, `upper_bound`, `lower_bound`, `heuristic` or `unknown`. A
+heuristic is never called exact. For BigQuery the label is the one BigQuery puts in the dry run itself
+(`totalBytesProcessedAccuracy`); when it is missing, Gulliver says `exact` only after checking that every table is
+unclustered.
 
 ## Configuration
 
@@ -491,7 +494,7 @@ multiplies rows. On the 5M-row demo self-join, five seeds predicted 252M-257M ro
 between two sampled sides grows with fraction² and the noise of both samples multiplies, so those predictions get
 `low` confidence. When a table is read more than once, `--method auto` uses row (bernoulli) sampling. When the
 smallest rung reads fewer than 2,000 rows, the range is widened one level. For BigQuery the money prediction uses
-the exact dry-run bytes of the full query.
+the dry-run bytes of the full query when they are exact, and never goes above them when they are an upper bound.
 
 **Limits, honestly:** block (system) sampling is cheap but can be skewed on clustered data; use `--method bernoulli`
 when that matters. On DuckDB a system sample takes whole 2,048-row vectors and is not repeatable even with a seed,
@@ -1083,8 +1086,8 @@ with `--json`, or `gulliver tools --format openai|gemini` for function calling. 
 
 **How accurate is the prediction?**
 It is extrapolated from three samples, so it comes with a confidence level and a range. Output rows get a range
-from what was counted ([measured accuracy](BENCHMARKS.md)); runtime uses a fitted curve (x0.7-1.5 when confidence is high, up to x0.25-4 when it is low). On BigQuery the money estimate uses the exact dry-run bytes of the
-full query. After a real run, the receipt shows predicted versus actual. Joins and skewed data can grow faster than
+from what was counted ([measured accuracy](BENCHMARKS.md)); runtime uses a fitted curve (x0.7-1.5 when confidence is high, up to x0.25-4 when it is low). On BigQuery the money estimate uses the dry-run bytes of the
+full query (exact, or an upper bound on clustered tables). After a real run, the receipt shows predicted versus actual. Joins and skewed data can grow faster than
 the data; Gulliver flags that (growth exponent above 1.3) instead of hiding it.
 
 **Can Gulliver tell whether the number is right?**

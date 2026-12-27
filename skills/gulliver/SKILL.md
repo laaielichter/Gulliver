@@ -107,7 +107,7 @@ correct `--dialect`, then retry. Tokenizer failures explicitly mark their locati
 
 ## Reading the numbers honestly
 
-- `estimate.accuracy`: `exact` (BigQuery dry run), `upper_bound` (Snowflake partitions), `heuristic` (DuckDB,
+- `estimate.accuracy`: `exact` (BigQuery dry run), `upper_bound` (BigQuery on clustered tables, Snowflake partitions), `heuristic` (DuckDB,
   Postgres planner). Say which one when you report a number.
 - `confidence` low means "rough range". Report the range, not just the value.
 - DuckDB and Postgres cost no money per query; for them time, bytes and output size are the budget.

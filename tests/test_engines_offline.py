@@ -65,6 +65,7 @@ class FakeClient:
 
 def test_bigquery_dry_run_cost_and_cap():
     client = FakeClient()
+    client.get_table = lambda ref: SimpleNamespace(clustering_fields=None, table_type="TABLE")
     eng = BigQueryEngine(Connection("bq", "bigquery", {"project": "p"}), _client=client)
     est = eng.estimate("select 1")
     assert est.accuracy == "exact"
@@ -74,6 +75,59 @@ def test_bigquery_dry_run_cost_and_cap():
     assert res.rows == 3 and len(res.preview) == 2 and res.truncated
     assert client.calls[-1][1]["maximum_bytes_billed"] >= 10 * 1024**2
     assert eng.sample_clause(0.03, 1, "system") == "TABLESAMPLE SYSTEM (3 PERCENT)"
+
+
+class AccuracyClient:
+    """A dry run whose answer carries BigQuery's own accuracy (or not), over tables that may be clustered."""
+
+    def __init__(self, said=None, tables=None):
+        self.said = said
+        self.tables = tables or {}
+
+    def query(self, sql, job_config=None):
+        job = FakeJob(TIB)
+        job.referenced_tables = list(self.tables) or ["t"]
+        job._properties = {"statistics": {"query": {"totalBytesProcessedAccuracy": self.said} if self.said else {}}}
+        return job
+
+    def get_table(self, ref):
+        if self.tables.get(ref) is None:
+            raise RuntimeError("no access")
+        return self.tables[ref]
+
+
+def _bq(client):
+    return BigQueryEngine(Connection("bq", "bigquery", {"project": "p"}), _client=client).estimate("select 1")
+
+
+@pytest.mark.parametrize(("said", "label"), [("PRECISE", "exact"), ("UPPER_BOUND", "upper_bound"),
+                                             ("LOWER_BOUND", "lower_bound"), ("UNKNOWN", "unknown")])
+def test_bigquery_accuracy_is_what_bigquery_says(said, label):
+    est = _bq(AccuracyClient(said))
+    assert est.accuracy == label
+    assert est.cost_usd == pytest.approx(6.25)       # the budget gate keeps using the reported bytes
+    assert (label == "exact") == (len(est.notes) == 1)
+
+
+def test_bigquery_accuracy_from_the_tables_when_the_answer_has_none():
+    plain = SimpleNamespace(clustering_fields=None, table_type="TABLE")
+    clustered = SimpleNamespace(clustering_fields=["user_id"], table_type="TABLE")
+    view = SimpleNamespace(clustering_fields=None, table_type="EXTERNAL")
+    assert _bq(AccuracyClient(tables={"a": plain})).accuracy == "exact"
+    assert _bq(AccuracyClient(tables={"a": plain, "b": clustered})).accuracy == "upper_bound"
+    assert _bq(AccuracyClient(tables={"a": plain, "b": view})).accuracy == "unknown"
+    assert _bq(AccuracyClient(tables={"a": None})).accuracy == "unknown"
+
+
+def test_bigquery_accuracy_field_is_where_the_real_driver_puts_it():
+    bigquery = pytest.importorskip("google.cloud.bigquery")
+    job = bigquery.QueryJob.from_api_repr(
+        {"jobReference": {"projectId": "p", "jobId": "j"}, "configuration": {"query": {"query": "select 1"}},
+         "statistics": {"totalBytesProcessed": "10", "query": {"totalBytesProcessed": "10",
+                                                               "totalBytesProcessedAccuracy": "UPPER_BOUND"}}},
+        client=SimpleNamespace(project="p"))
+    eng = BigQueryEngine(Connection("bq", "bigquery", {}), _client=object())
+    assert eng._dry_run_accuracy(job)[0] == "upper_bound"
 
 
 def test_missing_drivers_have_install_hint():

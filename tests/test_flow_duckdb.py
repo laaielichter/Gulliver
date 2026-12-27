@@ -221,3 +221,25 @@ def test_run_refuses_negative_max_rows_and_allows_zero(settings):
     over = core.run(settings, GOOD, max_rows=settings.budget.max_output_rows + 50)
     assert over["status"] == "ok"
     assert len(over["preview"]) <= settings.budget.max_output_rows
+
+
+def test_an_upper_bound_caps_the_predicted_money(monkeypatch, demo_db, state):
+    class Clustered(BilledDuckDB):
+        """The dry run gives an upper bound, as BigQuery does on clustered tables."""
+
+        def estimate(self, sql):
+            est = super().estimate(sql)
+            est.accuracy = "upper_bound"
+            return est
+
+        def cost_for(self, bytes_processed, runtime_s):
+            return 1e9 if bytes_processed is None else bytes_processed / 1e6   # a model that is far too high
+
+    monkeypatch.setattr(core, "get_engine", lambda conn, read_only=True: Clustered(conn, read_only))
+    s = load_settings(dsn=demo_db, budget_overrides={"max_query_usd": 100.0, "approval_over_usd": 100.0,
+                                                     "rehearse_over_usd": 1000.0, "day_usd": 1000.0})
+    reh = core.rehearse(s, GOOD)
+    top = reh["estimate"]["cost_usd"]
+    money = reh["prediction"]["cost_usd"]
+    assert money["value"] <= top + 1e-6 and money["high"] <= top + 1e-6
+    assert "upper bound" in money["source"]

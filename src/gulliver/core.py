@@ -580,6 +580,12 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
             "high": engine.cost_for(int(bytes_fit.high) if bytes_fit and bytes_fit.high else None, runtime_fit.high),
             "source": "engine cost model on predicted runtime/bytes" if engine.billed else "local engine: no money",
         }
+        if full_estimate.cost_usd is not None and full_estimate.accuracy == "upper_bound":
+            # the engine promises the run costs no more than this, so no prediction may go above it
+            top = full_estimate.cost_usd
+            cost_pred.update({k: top if cost_pred[k] is None else min(cost_pred[k], top) for k in ("value", "high")})
+            cost_pred["low"] = None if cost_pred["low"] is None else min(cost_pred["low"], top)
+            cost_pred["source"] += "; at most the full-query dry run (upper bound)"
     predictions["cost_usd"] = {k: (round(v, 6) if isinstance(v, float) else v) for k, v in cost_pred.items()}
     confidence = overall_confidence(fits)
 
