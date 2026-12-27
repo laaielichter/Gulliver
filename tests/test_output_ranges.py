@@ -103,6 +103,13 @@ def test_block_samples_keep_the_fixed_band_or_wider():
     assert fit.low <= fit.value * 0.7 and fit.high >= fit.value * 1.5 and fit.confidence != "high"
 
 
+def test_groups_level_off_in_a_block_sample_too_but_never_with_high_confidence():
+    seen = [4000 * -math.expm1(50 * math.log1p(-f)) for f in LADDER]
+    fit = fit_output_rows(LADDER, seen, "keys", row_sample=False)
+    assert fit.method == "key_growth" and fit.confidence == "medium"
+    assert fit.low <= 4000 <= fit.high and fit.value == pytest.approx(4000, rel=0.03)
+
+
 def test_confidence_is_the_width_of_the_range():
     assert confidence_of(10, 10) == "high" and confidence_of(0, 5) == "low" and confidence_of(None, 5) == "low"
     assert confidence_of(70, 150) == "high" and confidence_of(50, 200) == "medium" and confidence_of(50, 210) == "low"

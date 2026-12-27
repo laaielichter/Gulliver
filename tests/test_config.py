@@ -153,7 +153,7 @@ def test_example_config_loads(monkeypatch):
     example = Path(__file__).resolve().parent.parent / "gulliver.example.toml"
     monkeypatch.delenv("GULLIVER_DSN", raising=False)
     s = load_settings(config_path=example)
-    assert set(s.connections) == {"local", "bq", "sf", "pg"}
+    assert set(s.connections) == {"local", "bq", "sf", "ch", "pg"}
     assert s.connection("bq").engine == "bigquery"
     assert s.connection("pg").engine == "postgres"
     assert s.budget.max_query_usd == 1.0

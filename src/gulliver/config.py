@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 if TYPE_CHECKING:
     from .checks import CheckConfig
@@ -199,6 +199,7 @@ def connection_from_dsn(dsn: str, name: str = "default") -> Connection:
     postgresql://user@host:5432/db  (password via PGPASSWORD)
     bigquery://my-project?location=EU
     snowflake://ACCOUNT?warehouse=WH&database=DB&schema=PUBLIC&user=ME
+    clickhouse://user@host:8123/db?secure=true  (password via CLICKHOUSE_PASSWORD)
     """
     dsn = dsn.strip()
     if dsn in ("", ":memory:", "duckdb://:memory:", "duckdb://"):
@@ -220,7 +221,11 @@ def connection_from_dsn(dsn: str, name: str = "default") -> Connection:
         return Connection(name, "bigquery", params)
     if scheme == "snowflake":
         return Connection(name, "snowflake", {"account": parsed.netloc, **query})
-    raise ConfigError(f"Unsupported DSN scheme '{scheme}'. Use duckdb, postgresql, bigquery or snowflake.")
+    if scheme == "clickhouse":
+        given = {"host": parsed.hostname, "port": parsed.port, "user": unquote(parsed.username or "") or None,
+                 "password": unquote(parsed.password or "") or None, "database": parsed.path.strip("/") or None}
+        return Connection(name, "clickhouse", {**{k: v for k, v in given.items() if v is not None}, **query})
+    raise ConfigError(f"Unsupported DSN scheme '{scheme}'. Use duckdb, postgresql, bigquery, snowflake or clickhouse.")
 
 
 def _resolve_explicit_config(raw: str | os.PathLike[str]) -> Path:

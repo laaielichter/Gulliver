@@ -265,7 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("lint", help="Scale lint only (no database needed): one SQL string, or files and folders")
     p.add_argument("sql", nargs="*", help="SQL text, '-' to read stdin, or .sql files and folders (CI mode)")
     p.add_argument("-f", "--file", help="Read one SQL statement from a file")
-    p.add_argument("--dialect", default=None, choices=sorted(DIALECTS), help="duckdb, postgres, bigquery or snowflake")
+    p.add_argument("--dialect", default=None, choices=sorted(DIALECTS),
+                   help="duckdb, postgres, bigquery, snowflake or clickhouse")
     p.add_argument("--format", choices=["text", "json", "sarif", "github", "gitlab", "junit", "markdown"], default=None,
                    help="Files mode output (default text; --json = json)")
     p.add_argument("--fail-on", choices=["error", "warn", "info", "never"], default=None,
@@ -296,7 +297,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--check", action="store_true", help="Files: exit 2 when a same-rows rewrite exists (CI)")
     p.add_argument("--write", action="store_true", help="Files: apply same-rows rewrites in place")
     p.add_argument("--dialect", default=None, choices=sorted(DIALECTS),
-                   help="duckdb, postgres, bigquery or snowflake (default: connection's)")
+                   help="duckdb, postgres, bigquery, snowflake or clickhouse (default: connection's)")
     p.add_argument("--mode", choices=["safe", "all"], default="safe",
                    help="safe: same rows only (default). all: also LIMIT, approx count, UNION ALL, NOT EXISTS")
     p.add_argument("--limit", type=int, default=None, help="Row limit to add in --mode all")
@@ -349,7 +350,8 @@ def build_parser() -> argparse.ArgumentParser:
     def models_args(p: argparse.ArgumentParser, dialect_choices: list[str] | None = None) -> None:
         p.add_argument("--models", help="Folder with SQL models (*.sql, dbt-style refs allowed)")
         p.add_argument("--manifest", help="dbt target/manifest.json")
-        p.add_argument("--dialect", default=None, choices=dialect_choices, help="duckdb, postgres, bigquery or snowflake")
+        p.add_argument("--dialect", default=None, choices=dialect_choices,
+                       help="duckdb, postgres, bigquery, snowflake or clickhouse")
 
     p = sub.add_parser("lineage", help="Model graph and column lineage of a folder of SQL models")
     models_args(p, sorted(DIALECTS))
@@ -463,7 +465,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                      "expected.csv with today's result, into DIR")
     p.add_argument("--seed", type=int, default=0, help="Seed for --generate; the same seed gives the same fixtures")
     p.add_argument("--dialect", default=None, choices=sorted(DIALECTS),
-                   help="duckdb, postgres, bigquery or snowflake (default duckdb)")
+                   help="duckdb, postgres, bigquery, snowflake or clickhouse (default duckdb)")
 
     p = sub.add_parser("tools", help="Print tool definitions for MCP, OpenAI or Gemini function calling")
     p.add_argument("--format", choices=["mcp", "openai", "gemini"], default="mcp")

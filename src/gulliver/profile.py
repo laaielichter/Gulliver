@@ -23,21 +23,30 @@ from .sqlsafety import classify, sql_fingerprint
 MAX_COLUMNS = 30          # columns profiled per call (the rest are listed in columns_omitted)
 MAX_TOP_K = 20
 MAX_BINS = 50
-_FLOAT_TYPE = {"duckdb": "DOUBLE", "postgres": "DOUBLE PRECISION", "bigquery": "FLOAT64", "snowflake": "DOUBLE"}
+_FLOAT_TYPE = {"duckdb": "DOUBLE", "postgres": "DOUBLE PRECISION", "bigquery": "FLOAT64", "snowflake": "DOUBLE",
+               "clickhouse": "Float64"}
 _NUMERIC = ("TINYINT", "SMALLINT", "INTEGER", "INT", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER",
-            "UBIGINT", "UHUGEINT", "DECIMAL", "NUMERIC", "DOUBLE", "FLOAT", "REAL", "NUMBER")
+            "UBIGINT", "UHUGEINT", "UINT", "DECIMAL", "NUMERIC", "DOUBLE", "FLOAT", "REAL", "NUMBER")
 _OPAQUE = ("STRUCT", "MAP", "LIST", "ARRAY", "JSON", "BLOB", "BYTEA", "BYTES", "VARIANT", "OBJECT", "UNION",
-           "GEOGRAPHY", "GEOMETRY", "RECORD")
+           "GEOGRAPHY", "GEOMETRY", "RECORD", "TUPLE", "NESTED")
 _MASKING = ("mask", "hash", "last4", "deny")
 
 
-def is_numeric(type_name: Any) -> bool:
+def _bare_type(type_name: Any) -> str:
+    """Upper case, without ClickHouse's wrappers: Nullable(UInt8) and LowCardinality(String) are UINT8 and STRING."""
     t = str(type_name or "").upper().strip()
+    while t.startswith(("NULLABLE(", "LOWCARDINALITY(")) and t.endswith(")"):
+        t = t[t.index("(") + 1:-1]
+    return t
+
+
+def is_numeric(type_name: Any) -> bool:
+    t = _bare_type(type_name)
     return bool(t) and not t.startswith("INTERVAL") and not t.endswith("[]") and t.startswith(_NUMERIC)
 
 
 def is_opaque(type_name: Any) -> bool:
-    t = str(type_name or "").upper().strip()
+    t = _bare_type(type_name)
     return t.endswith("[]") or t.startswith(_OPAQUE)
 
 
@@ -120,7 +129,7 @@ def build_sql(engine: Engine, source: str, columns: list[dict[str, Any]], where:
         if top_k:
             parts.append(
                 f"SELECT 'top' AS gv_kind, {i} AS gv_col, gv_v AS gv_value, gv_c AS gv_n FROM ("
-                f"SELECT CAST({c} AS {text}) AS gv_v, COUNT(*) AS gv_c, ROW_NUMBER() OVER ("
+                f"SELECT CAST({c} AS {text}) AS gv_v, CAST(COUNT(*) AS BIGINT) AS gv_c, ROW_NUMBER() OVER ("
                 f"ORDER BY COUNT(*) DESC, CAST({c} AS {text})) AS gv_r FROM gv_base WHERE {c} IS NOT NULL "
                 f"GROUP BY {c}) AS gv_t{i} WHERE gv_r <= {int(top_k)}")
         if entry["histogram"]:
@@ -129,7 +138,8 @@ def build_sql(engine: Engine, source: str, columns: list[dict[str, Any]], where:
             bucket = (f"LEAST({int(bins) - 1}, CAST(COALESCE(FLOOR((CAST({c} AS {real}) - {lo}) * {int(bins)} "
                       f"/ NULLIF({span}, 0)), 0) AS BIGINT))")
             parts.append(
-                f"SELECT 'hist' AS gv_kind, {i} AS gv_col, CAST(gv_b AS {text}) AS gv_value, COUNT(*) AS gv_n FROM ("
+                f"SELECT 'hist' AS gv_kind, {i} AS gv_col, CAST(gv_b AS {text}) AS gv_value, "
+                f"CAST(COUNT(*) AS BIGINT) AS gv_n FROM ("
                 f"SELECT {bucket} AS gv_b FROM gv_base WHERE {c} IS NOT NULL) AS gv_h{i} GROUP BY gv_b")
     sql = (f"WITH gv_base AS {materialized}({src}), gv_stats AS {materialized}(SELECT {', '.join(stats)} FROM gv_base) "
            + " UNION ALL ".join(parts))

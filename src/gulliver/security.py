@@ -109,6 +109,12 @@ FILE_FUNCTIONS = _words("""read_csv read_csv_auto read_tsv read_parquet parquet_
     parquet_page_index
     read_text read_blob""")  # the last two are refused by name, and path-checked when a human allows them
 
+# ClickHouse table functions that make up their rows or take them from the SQL text itself. All others are refused.
+_CLICKHOUSE_TABLE_FUNCTIONS = _words("""numbers numbers_mt zeros zeros_mt generate_series generateseries values null
+    generaterandom array tuple""")
+_CLICKHOUSE_REFUSED = {"file": "GS004", "catboostevaluate": "GS004", "getclienthttpheader": "GS004",
+                       "generateserialid": "GS002"}
+
 REMOTE_PREFIXES = ("http://", "https://", "s3://", "s3a://", "s3n://", "gs://", "gcs://", "r2://", "az://",
                    "azure://", "abfss://", "hf://")
 
@@ -489,6 +495,10 @@ def check(tree: exp.Expression, dialect: str, policy: SecurityPolicy | None = No
     policy = policy or OFFLINE
     duck = dialect == "duckdb"
     for node in tree.walk():
+        if dialect == "clickhouse":
+            hit = _check_clickhouse(node, policy)
+            if hit:
+                return hit
         if isinstance(node, exp.Lock) and kind == "read":
             return Violation("GS002", "SELECT ... FOR UPDATE / FOR SHARE locks rows that other sessions wait on. "
                                       "Remove the locking clause.", "FOR UPDATE")
@@ -512,6 +522,35 @@ def check(tree: exp.Expression, dialect: str, policy: SecurityPolicy | None = No
                 hit = check_path(name, policy)
                 if hit:
                     return hit
+    return None
+
+
+def _check_clickhouse(node: exp.Expression, policy: SecurityPolicy) -> Violation | None:
+    """ClickHouse's `readonly` still allows file(), url(), s3(), remote() and the like, and new ones keep coming, so
+    table functions are an allowlist. A SETTINGS clause could lift the time limit, so it is refused as well."""
+    if node.args.get("settings"):
+        return Violation("GS002", "a SETTINGS clause changes how the server runs the query, including the limits "
+                                  "Gulliver sets. Remove it; a human can set defaults on the ClickHouse user.",
+                         "SETTINGS")
+    call = None
+    if isinstance(node, exp.Table) and not isinstance(node.this, exp.Identifier):
+        call = node.this
+    elif isinstance(node, exp.In) and isinstance(node.args.get("field"), exp.Func):   # x IN url(...)
+        call = node.args["field"]
+    if call is not None:
+        names = function_names(call, "clickhouse") if isinstance(call, exp.Func) else set()
+        name = sorted(names)[0] if names else call.sql(dialect="clickhouse")[:60]
+        if not names & (_CLICKHOUSE_TABLE_FUNCTIONS | policy.allow_functions):
+            return Violation("GS004", f"{name}() is a table function that can read files, URLs, other servers or "
+                                      "tables Gulliver cannot see. Query the tables directly. A human can allow a "
+                                      "function with allow_functions in gulliver.toml.", name)
+    if isinstance(node, exp.Func):
+        names = function_names(node, "clickhouse")
+        hit = sorted(names & _CLICKHOUSE_REFUSED.keys())
+        if hit and not names & policy.allow_functions and call is None and not isinstance(node.parent, exp.Table):
+            code = _CLICKHOUSE_REFUSED[hit[0]]
+            return Violation(code, f"{hit[0]}() {_WHY[code]}. Gulliver only reads; query the tables directly. "
+                                   "A human can allow a function with allow_functions in gulliver.toml.", hit[0])
     return None
 
 

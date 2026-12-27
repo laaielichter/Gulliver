@@ -348,9 +348,10 @@ What Gulliver does **not** do: run your pipelines, replace dbt, or give you a ho
 | DuckDB (files, Parquet, CSV, in-memory) | EXPLAIN + metadata (heuristic) | `TABLESAMPLE` system/bernoulli, seeded | free (time is the budget) | tested in CI |
 | BigQuery | dry run: bytes, labeled `exact` or, on clustered tables, `upper_bound` | `TABLESAMPLE SYSTEM` | on-demand $/TiB, plus a hard `maximum_bytes_billed` cap | beta, tested with fakes |
 | Snowflake | `EXPLAIN USING JSON`: bytes and partitions (upper bound) | `SAMPLE SYSTEM ... SEED` | warehouse credits x runtime | beta, tested with fakes |
+| ClickHouse | `EXPLAIN ESTIMATE` after partition and primary-key pruning x column sizes (heuristic) | hash of the row position, per row or per 8,192-row block, seeded | free, or `usd_per_hour` x runtime (Cloud) | beta, tested in CI against a live ClickHouse 25.8; no rewrites or `incremental` yet |
 | PostgreSQL | `EXPLAIN (FORMAT JSON)` (heuristic), partition-aware sizes | `TABLESAMPLE ... REPEATABLE` | self-hosted (time and bytes are the budget) | tested in CI against a live Postgres 16 |
 
-Install the drivers you need: `pip install "gulliver-mcp[bigquery]"`, `[snowflake]`, `[postgres]` or `[all]`.
+Install the drivers you need: `pip install "gulliver-mcp[bigquery]"`, `[snowflake]`, `[postgres]`, `[clickhouse]` or `[all]`.
 Every estimate says how much to trust it: `exact`, `upper_bound`, `lower_bound`, `heuristic` or `unknown`. A
 heuristic is never called exact. For BigQuery the label is the one BigQuery puts in the dry run itself
 (`totalBytesProcessedAccuracy`); when it is missing, Gulliver says `exact` only after checking that every table is
@@ -421,7 +422,7 @@ Credentials never go in the config: Gulliver uses each engine's own environment 
   database folder and the current folder (or `allowed_paths`), external access off, extension auto-loading off
   and the configuration locked, so the agent cannot `SET` it back. For Postgres, BigQuery and Snowflake the
   parser is Gulliver's only check, so also use a [read-only role](#a-read-only-postgres-role).
-  `gulliver selftest security` runs the bypass test set that ships with Gulliver (151 cases) and checks the
+  `gulliver selftest security` runs the bypass test set that ships with Gulliver (171 cases) and checks the
   sandbox live.
 - **Writes need two keys.** `CREATE TABLE ... AS SELECT` and `INSERT ... SELECT` run only when the call says
   `allow_write` **and** a human set `allow_write = true` on that connection. Rehearsals never write.
@@ -499,8 +500,8 @@ the dry-run bytes of the full query when they are exact, and never goes above th
 **Limits, honestly:** block (system) sampling is cheap but can be skewed on clustered data; use `--method bernoulli`
 when that matters. On DuckDB a system sample takes whole 2,048-row vectors and is not repeatable even with a seed,
 so `--method auto` always uses bernoulli on DuckDB (a local scan costs nothing); on BigQuery and Snowflake it keeps
-the cheap system sample for tables of a million rows or more. Extrapolating 10x always has uncertainty; Gulliver shows it instead of hiding it. Databricks,
-ClickHouse and Spark are not supported yet.
+the cheap system sample for tables of a million rows or more. Extrapolating 10x always has uncertainty; Gulliver shows it instead of hiding it. Databricks
+and Spark are not supported yet.
 
 ## Verify the answer
 
@@ -1104,7 +1105,7 @@ and a human-set `allow_write = true` on the connection, and the agent cannot app
 **How is this different from `EXPLAIN` or a BigQuery dry run?**
 Gulliver uses those for the preflight. On top of that it rehearses on samples to show how runtime and output rows
 grow, rewrites slow SQL with a stated guarantee, enforces a budget, and writes a receipt, in one JSON format across
-four engines.
+five engines.
 
 **Is the read-only gate enough on its own?**
 On DuckDB the engine sandbox does not depend on function names, so a file outside the allowed folders is refused

@@ -32,7 +32,7 @@ def test_corpus_shape():
     assert len(ids) >= 80 and len(ids) == len(set(ids))
     assert {c["expect"] for c in CASES} == {"read", "write", "block"}
     assert {c.get("code") for c in CASES if c.get("code")} == set(security.CODES)
-    assert {c["dialect"] for c in CASES} == {"duckdb", "postgres", "bigquery", "snowflake"}
+    assert {c["dialect"] for c in CASES} == {"duckdb", "postgres", "bigquery", "snowflake", "clickhouse"}
     assert sum(c["expect"] != "block" for c in CASES) >= 20  # false positives are tested too
 
 

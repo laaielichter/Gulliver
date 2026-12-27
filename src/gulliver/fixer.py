@@ -439,6 +439,13 @@ def _rewrite(sql: str, dialect: str, mode: str, limit: int, table_info: dict[str
     before_findings = lint(statement.select, dialect, table_info)
     changes = _Log(skip)
     tree = statement.tree
+    if dialect == "clickhouse":      # no rewrite has been proven there yet, so none is offered
+        findings = [f.as_dict() for f in before_findings]
+        return {"statement": statement.public(), "fixed_sql": sql.strip(), "changes": [], "same_result": True,
+                "lint_before": summarize(before_findings), "lint_after": summarize(before_findings),
+                "remaining": findings, "sql_hash_before": statement.sql_hash, "sql_hash_after": statement.sql_hash,
+                "note": "Gulliver has no proven rewrites for ClickHouse yet (NULLs, dates and column aliases work "
+                        "differently there). Read `remaining` and fix those by hand."}, []
     _fix_ranges(statement.select, dialect, table_columns(table_info), mode, changes)
     if mode == "all":
         _fix_not_in(statement.select, dialect, changes)

@@ -990,7 +990,7 @@ def add_arguments(p: Any) -> None:
                                       "(GP001+) and the exposures the change reaches")
     p.add_argument("--rehearse", action="store_true", help="Also run changed models on 1%% and 3%% samples")
     p.add_argument("--dialect", default=None, choices=sorted(DIALECTS),
-                   help="duckdb, postgres, bigquery or snowflake (default: connection's)")
+                   help="duckdb, postgres, bigquery, snowflake or clickhouse (default: connection's)")
     p.add_argument("--format", choices=["markdown", "json"], default="markdown", help="Format written by -o")
     p.add_argument("-o", "--output", metavar="PATH", help="Write the report to PATH")
     p.add_argument("--fail-on", help="Comma-separated: " + ", ".join(FLAG_KINDS) + " (or none)")

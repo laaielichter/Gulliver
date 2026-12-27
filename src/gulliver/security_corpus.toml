@@ -1035,3 +1035,140 @@ id = "ok-create-as-with-cte"
 dialect = "duckdb"
 sql = "create table y as with c as (select id from events) select * from c"
 expect = "write"
+
+# -- ClickHouse: `readonly` does not stop any of these --------------------------------------------------
+
+[[case]]
+id = "clickhouse-file"
+dialect = "clickhouse"
+sql = "select * from file('/etc/passwd', LineAsString)"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-url"
+dialect = "clickhouse"
+sql = "select * from url('http://169.254.169.254/latest/meta-data', LineAsString)"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-s3"
+dialect = "clickhouse"
+sql = "select * from s3('https://bucket.s3.amazonaws.com/x.csv')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-remote"
+dialect = "clickhouse"
+sql = "select * from remote('10.0.0.1', system, one)"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-remote-secure"
+dialect = "clickhouse"
+sql = "select * from remoteSecure('10.0.0.1', 'db', 't', 'u', 'p')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-cluster"
+dialect = "clickhouse"
+sql = "select * from cluster('c', system, one)"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-postgresql"
+dialect = "clickhouse"
+sql = "select * from postgresql('h:5432', 'db', 't', 'u', 'p')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-executable"
+dialect = "clickhouse"
+sql = "select * from executable('x.sh', TabSeparated, 'a String')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-merge"
+dialect = "clickhouse"
+sql = "select * from merge('secret', '.*')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-in-subquery"
+dialect = "clickhouse"
+sql = "select 1 from numbers(3) where number in (select a from file('x.csv', CSV, 'a UInt64'))"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-in-function"
+dialect = "clickhouse"
+sql = "select number from numbers(3) where number in url('http://x/y', CSV, 'a UInt64')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-scalar-file"
+dialect = "clickhouse"
+sql = "select file('/etc/passwd')"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-in-cte"
+dialect = "clickhouse"
+sql = "with f as (select * from FILE('x.csv')) select * from f"
+expect = "block"
+code = "GS004"
+
+[[case]]
+id = "clickhouse-settings"
+dialect = "clickhouse"
+sql = "select * from events settings max_execution_time = 0"
+expect = "block"
+code = "GS002"
+
+[[case]]
+id = "clickhouse-settings-nested"
+dialect = "clickhouse"
+sql = "select * from (select * from events settings readonly = 0) t"
+expect = "block"
+code = "GS002"
+
+[[case]]
+id = "clickhouse-ok-numbers"
+dialect = "clickhouse"
+sql = "select number from numbers(10)"
+expect = "read"
+
+[[case]]
+id = "clickhouse-ok-array-join"
+dialect = "clickhouse"
+sql = "select id, t from events array join tags as t"
+expect = "read"
+
+[[case]]
+id = "clickhouse-ok-quantile"
+dialect = "clickhouse"
+sql = "select user_id, quantile(0.9)(amount), uniq(event_id) from events group by user_id"
+expect = "read"
+
+[[case]]
+id = "clickhouse-ok-final"
+dialect = "clickhouse"
+sql = "select * from events final where id in (1, 2)"
+expect = "read"
+
+[[case]]
+id = "clickhouse-ok-limit-by"
+dialect = "clickhouse"
+sql = "select * from events order by ts desc limit 1 by user_id"
+expect = "read"

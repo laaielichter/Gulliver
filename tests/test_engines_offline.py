@@ -144,3 +144,31 @@ def test_missing_drivers_have_install_hint():
 def test_unknown_engine():
     with pytest.raises(EngineError):
         get_engine(Connection("x", "oracle"))
+
+
+def test_clickhouse_dsn_and_the_password_stays_hidden():
+    from gulliver.config import connection_from_dsn
+
+    conn = connection_from_dsn("clickhouse://me:p%40ss@ch.example:8443/app?secure=true&usd_per_hour=2")
+    assert conn.engine == "clickhouse"
+    assert conn.params == {"host": "ch.example", "port": 8443, "user": "me", "password": "p@ss", "database": "app",
+                           "secure": "true", "usd_per_hour": "2"}
+    assert "p@ss" not in str(conn.public_dict())
+
+
+def test_clickhouse_money_is_time():
+    from gulliver.engines.clickhouse import ClickHouseEngine
+
+    free = ClickHouseEngine(Connection("ch", "clickhouse", {}), _client=object())
+    assert free.billed is False and free.cost_for(10**12, 100.0) == 0.0
+    paid = ClickHouseEngine(Connection("ch", "clickhouse", {"usd_per_hour": 1.8}), _client=object())
+    assert paid.billed is True and paid.cost_for(None, 1800) == pytest.approx(0.9) and paid.cost_for(1, None) is None
+
+
+def test_clickhouse_gets_no_unproven_rewrite():
+    from gulliver import fixer
+
+    sql = "select id from events where date(ts) = '2025-01-01'"
+    assert fixer.rewrite(sql, "duckdb", mode="all")["changes"]
+    out = fixer.rewrite(sql, "clickhouse", mode="all")
+    assert out["changes"] == [] and out["fixed_sql"] == sql and "ClickHouse" in out["note"]

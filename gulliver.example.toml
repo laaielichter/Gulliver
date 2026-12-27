@@ -34,6 +34,16 @@ credits_per_hour = 1        # XS=1, S=2, M=4, L=8 ...
 credit_usd = 3.00
 # password from SNOWFLAKE_PASSWORD, or authenticator = "externalbrowser"
 
+[connections.ch]
+dsn = "clickhouse://gulliver_ro@ch.internal:8443/app?secure=true"   # password from CLICKHOUSE_PASSWORD
+# usd_per_hour = 1.10       # ClickHouse Cloud: what your service costs per hour (without it, only bytes and time count)
+# Second layer of safety: a user that can only read. Do not use a profile with readonly = 1: Gulliver must be able to
+# set its time limit (readonly = 2 is fine).
+#   CREATE USER gulliver_ro IDENTIFIED BY '...' SETTINGS readonly = 2;
+#   GRANT SELECT ON app.* TO gulliver_ro;
+#   GRANT SELECT ON system.tables, SELECT ON system.columns, SELECT ON system.parts TO gulliver_ro;
+#   GRANT KILL QUERY ON *.* TO gulliver_ro;     -- optional: lets a cancelled call stop its query on the server
+
 [connections.pg]
 dsn = "postgresql://gulliver_ro@db.internal:5432/app"   # password from PGPASSWORD or ~/.pgpass
 # Second layer of safety: connect with a role that can only read (run once as an admin):

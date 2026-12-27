@@ -42,6 +42,15 @@ class Blocked(Exception):
 def _gated_run(settings: Settings, conn_name: str, engine: Engine, sql: str, purpose: str,
                preview_rows: int = 10_000, ignore_rules: frozenset[str] = frozenset()) -> dict[str, Any]:
     """Estimate + gate + execute one query Gulliver generated itself. Raises Blocked when it may not run."""
+    engine.own_sql = True
+    try:
+        return _gated_own_sql(settings, conn_name, engine, sql, purpose, preview_rows, ignore_rules)
+    finally:
+        engine.own_sql = False
+
+
+def _gated_own_sql(settings: Settings, conn_name: str, engine: Engine, sql: str, purpose: str,
+                   preview_rows: int, ignore_rules: frozenset[str]) -> dict[str, Any]:
     store = _store(settings)
     dialect = dialect_for(engine.name)
     stmt = classify(sql, dialect, policy_for(engine.connection))
@@ -510,6 +519,10 @@ def incremental(settings: Settings | None, sql: str, connection: str | None = No
             dialect = dialect_for(settings.connection(connection).engine)
         except ConfigError as exc:
             return _error(str(exc))
+    if dialect == "clickhouse":
+        return _error("gulliver_incremental does not write ClickHouse SQL yet.",
+                      "Use an incremental materialized view or insert per partition by hand, then compare the old and "
+                      "the new table with gulliver_diff.")
     from .sqlsafety import classify as _classify
 
     rendered = lineage.render(sql)[0] if "{{" in sql or "{%" in sql else sql

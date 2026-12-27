@@ -48,7 +48,7 @@ META_RULES = {"GV900": "parse-error", "GV901": "unused-ignore"}
 SEVERITIES = ("error", "warn", "info")
 FAIL_ON = ("error", "warn", "info", "never")
 DEFAULT_EXCLUDE_DIRS = ("target", "dbt_packages", "node_modules", "__pycache__")
-DIALECTS = ("duckdb", "postgres", "bigquery", "snowflake")
+DIALECTS = ("duckdb", "postgres", "bigquery", "snowflake", "clickhouse")
 
 
 def rule_name(rule: str) -> str:

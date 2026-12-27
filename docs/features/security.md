@@ -91,7 +91,7 @@ settings locked, and a temporary file outside `allowed_paths` refused by DuckDB 
 ```console
 $ gulliver selftest security
 Gulliver security selftest: ok
-bypass test set: 151/151 cases as expected
+bypass test set: 171/171 cases as expected
 DuckDB sandbox on 'default':
   ok      external access off: enable_external_access = false
   ok      extension autoload off: autoload_known_extensions and autoinstall_known_extensions

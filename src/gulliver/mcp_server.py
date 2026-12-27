@@ -177,7 +177,7 @@ def build_server(toolset: str | None = None) -> Any:
                              "cost on a real connection.")
     def gulliver_lint(
         sql: SQL,
-        dialect: Annotated[Literal["duckdb", "postgres", "bigquery", "snowflake"],
+        dialect: Annotated[Literal["duckdb", "postgres", "bigquery", "snowflake", "clickhouse"],
                            Field(description="Dialect used to parse the SQL. Some rules only apply to some "
                                              "engines (e.g. partition filters on BigQuery).")] = "duckdb",
     ) -> ToolResult:

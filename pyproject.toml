@@ -42,6 +42,7 @@ keywords = [
   "postgresql",
   "bigquery",
   "snowflake",
+  "clickhouse",
   "sarif",
   "pre-commit",
   "github-action",
@@ -82,10 +83,12 @@ dependencies = [
 postgres = ["psycopg[binary]>=3.1"]
 bigquery = ["google-cloud-bigquery>=3.20"]
 snowflake = ["snowflake-connector-python>=3.10"]
+clickhouse = ["clickhouse-connect>=0.8"]
 all = [
   "psycopg[binary]>=3.1",
   "google-cloud-bigquery>=3.20",
   "snowflake-connector-python>=3.10",
+  "clickhouse-connect>=0.8",
 ]
 dev = ["pytest>=8"]
 

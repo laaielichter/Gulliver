@@ -131,6 +131,8 @@ class _Walker:
             return SINGLE
         if not outer and (args.get("limit") or args.get("offset")):
             return UNKNOWN
+        if isinstance(args.get("limit"), exp.Limit) and args["limit"].args.get("expressions"):
+            return THRESHOLD      # ClickHouse LIMIT n BY key: keeps rows per group
         if args.get("offset"):
             return UNKNOWN
 
@@ -149,6 +151,8 @@ class _Walker:
             method = (join.args.get("method") or "").upper()
             if method not in ("", "NATURAL", "HASH", "LOOP", "MERGE") or side == "FULL":
                 return UNKNOWN
+            if how in ("ANY", "ASOF") and (index == at or side != "LEFT"):
+                return UNKNOWN    # ClickHouse: at most one partner per key, so rows are not independent
             if index == at and (side == "LEFT" or how in ("SEMI", "ANTI")):
                 return UNKNOWN    # rows of the other side stay whether or not they meet a sampled row
             if index > at and side == "RIGHT":

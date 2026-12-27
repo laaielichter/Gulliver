@@ -91,6 +91,8 @@ class Engine(ABC):
         self.read_only = read_only
         #: labels for the next execute (who, why, which receipt); engines attach them where they can
         self.tags: dict[str, str] = {}
+        #: True while Gulliver runs SQL it wrote itself, which expects standard SQL (NULLs in outer joins)
+        self.own_sql = False
 
     # -- lifecycle -----------------------------------------------------------------
     def close(self) -> None:  # pragma: no cover - trivial
@@ -136,6 +138,10 @@ class Engine(ABC):
     @abstractmethod
     def sample_clause(self, fraction: float, seed: int, method: str) -> str:
         """The clause that follows a table name to sample it, e.g. 'TABLESAMPLE 1% (system, 42)'."""
+
+    def sample_clause_for(self, ref: str, fraction: float, seed: int, method: str) -> str:
+        """`sample_clause` for one table, for engines where it depends on the kind of table."""
+        return self.sample_clause(fraction, seed, method)
 
     def supported_methods(self) -> tuple[str, ...]:
         return ("system", "bernoulli")

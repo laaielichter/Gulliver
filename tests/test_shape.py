@@ -132,3 +132,16 @@ def test_a_cte_name_used_twice_is_not_guessed():
     sql = ("with c as (select id, v from events) select * from (with c as (select id, v from users_x) "
            "select * from c) t")
     assert _shape(sql).kind == "unknown"
+
+
+@pytest.mark.parametrize(("sql", "kind"), [
+    ("select id from events prewhere v = 1 where u > 2", "linear"),
+    ("select id, t from events array join tags as t", "linear"),
+    ("select e.id from events e any left join users u on e.u = u.id", "linear"),
+    ("select e.id from events e any join users u on e.u = u.id", "unknown"),
+    ("select u.id from users u asof join events e on e.u = u.id and e.v > u.c", "unknown"),
+    ("select id, u from events order by v limit 1 by u", "threshold"),
+    ("select u, uniq(id) from events group by u", "keys"),
+])
+def test_clickhouse_forms(sql, kind):
+    assert output_shape(classify(sql, "clickhouse").select, "clickhouse", {"events"}).kind == kind

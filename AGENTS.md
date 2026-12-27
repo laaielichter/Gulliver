@@ -1,7 +1,7 @@
 # Gulliver for agents
 
 Gulliver checks SQL before it touches big data. Use it whenever you are about to run SQL you wrote against a
-real table (DuckDB, BigQuery, Snowflake or Postgres), especially when you do not know how big the tables are.
+real table (DuckDB, BigQuery, Snowflake, Postgres or ClickHouse), especially when you do not know how big the tables are.
 
 ## Tools (MCP) and the matching CLI commands
 
@@ -98,7 +98,7 @@ Do not run the same query again and again. If `gulliver_run` returns `block` wit
   and call again. `status: error` results have `isError: true`.
 
 On the CLI, `--dialect` for `lint`, `fix`, `lineage`, `impact` and `top` accepts only `duckdb`, `postgres`,
-`bigquery` or `snowflake`. Other values exit `2` and list the valid choices on stderr, even with `--json`.
+`bigquery`, `snowflake` or `clickhouse`. Other values exit `2` and list the valid choices on stderr, even with `--json`.
 Without the flag, `lineage` and `impact` use `duckdb`; the other commands use their configured dialect or
 `duckdb`.
 

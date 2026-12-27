@@ -203,6 +203,8 @@ def ddl_for(table: str, columns: list[str], dialect: str) -> tuple[str, str | No
         return "clustering", f"ALTER TABLE {target} CLUSTER BY ({cols})"
     if dialect == "bigquery":
         return "clustering", None
+    if dialect == "clickhouse":      # the sorting key is chosen when the table is created
+        return "sorting key", None
     return "index", f"CREATE INDEX {index_name(table, columns)} ON {target} ({cols})"
 
 

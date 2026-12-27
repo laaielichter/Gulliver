@@ -438,7 +438,7 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
         for fraction in fracs:
             sampled_sql, sampled_tables = sample_query(
                 statement.select, dialect,
-                lambda ref, occ, f=fraction: engine.sample_clause(f, _occurrence_seed(seed, occ), chosen),
+                lambda ref, occ, f=fraction: engine.sample_clause_for(ref, f, _occurrence_seed(seed, occ), chosen),
                 only, first_only=(sample == "largest"))
             rung_cost = None
             if engine.billed:

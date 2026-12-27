@@ -295,7 +295,8 @@ def fit_output_rows(fractions: list[float], values: list[float], kind: str, limi
     """Predict the output rows of the full run from the rungs and the shape of the query.
 
     `row_sample`: rows were sampled one by one (bernoulli). Block samples are lumpy in a way the counts do not
-    show, so those keep the fitted curve and its fixed bands."""
+    show, so plain counts keep the fitted curve there and groups get at least the `medium` band. (Groups level off
+    in a block sample too: a key is missed only when every block that holds it is.)"""
     metric = "output_rows"
     if kind == "single":
         fit = Fit(metric, 1.0, 1.0, 1.0, 0.0, "high", len(values), method="fixed",
@@ -306,13 +307,19 @@ def fit_output_rows(fractions: list[float], values: list[float], kind: str, limi
                          "Groups are smaller in a sample, so the number that passes cannot be extrapolated."])
     elif kind == "linear" and row_sample:
         fit = fit_counting(metric, fractions, values, joins)
-    elif kind == "keys" and row_sample:
+    elif kind == "keys":
         fit = fit_keys(metric, fractions, values)
+        if not row_sample and fit.value and fit.low is not None and fit.high is not None:
+            lo, hi = BANDS["medium"]
+            fit.low = max(float(max(values)), min(fit.low, fit.value * lo))
+            fit.high = max(fit.high, fit.value * hi)
+            fit.confidence = min(fit.confidence, confidence_of(fit.low, fit.high), "medium",
+                                 key=["none", "low", "medium", "high"].index)
     else:
         fit = fit_power_law(metric, fractions, values)
         if fit.value is not None and fit.high is None:
             fit.reliable = False
-        elif kind != "keys" and fit.value and fit.low is not None and fit.exponent and fit.exponent >= 0.3:
+        elif fit.value and fit.low is not None and fit.exponent and fit.exponent >= 0.3:
             low, high = poisson_range(values[-1])       # few rows seen: the fixed band is too sure of itself
             if values[-1]:
                 fit.low = min(fit.low, fit.value * low / values[-1])
