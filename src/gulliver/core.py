@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from . import __version__, cancel, guard
+from . import __version__, cancel, guard, reservations
 from .config import ConfigError, Connection, Settings
 from .engines import Engine, EngineError, TableInfo, dialect_for, get_engine
 from .extrapolate import BANDS, Fit, fit_output_rows, fit_power_law, overall_confidence
@@ -114,6 +114,7 @@ def status(settings: Settings, connection: str | None = None) -> dict[str, Any]:
     settings.connection(connection)  # raises ConfigError for an unknown -c name
     spent = _store(settings).spent_today()
     budget = settings.budget
+    held = reservations.open_holds(settings)
     res = {
         "status": "ok",
         "version": __version__,
@@ -121,7 +122,8 @@ def status(settings: Settings, connection: str | None = None) -> dict[str, Any]:
         "default_connection": settings.default_connection,
         "budget": budget.as_dict(),
         "spent_today": spent,
-        "remaining_today_usd": round(max(0.0, budget.day_usd - spent["usd"]), 6),
+        "reserved_now": held,
+        "remaining_today_usd": round(max(0.0, budget.day_usd - spent["usd"] - (held["usd"] or 0.0)), 6),
         "caller": _runaway().caller_status(settings),
         "workflow": WORKFLOW,
         "next_step": "Call gulliver_inspect to see which tables are big, then gulliver_preflight your SQL.",
@@ -432,8 +434,6 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
         baseline = engine.baseline_latency()
         rungs: list[dict[str, Any]] = []
         stopped: str | None = None
-        spent = store.spent_today()["usd"]
-        cap = engine.max_bytes_for_cost(budget.max_query_usd)
 
         for fraction in fracs:
             sampled_sql, sampled_tables = sample_query(
@@ -461,22 +461,24 @@ def _rehearse(settings: Settings, sql: str, connection: str | None, fractions: l
             if rung_cost is not None and rung_cost > budget.max_query_usd:
                 stopped = f"the {fraction:.0%} rung alone would cost {_fmt_usd(rung_cost)}"
                 break
-            if rung_cost is not None and spent + rung_cost > budget.day_usd:
-                stopped = "today's budget would be exceeded"
-                break
+            rung_timeout = min(budget.max_runtime_s, REHEARSAL_RUNG_TIMEOUT_S)
             try:
-                res = engine.execute(sampled_sql, preview_rows=0,
-                                     timeout_s=min(budget.max_runtime_s, REHEARSAL_RUNG_TIMEOUT_S),
-                                     max_bytes_billed=cap)
+                with reservations.reserve(settings, engine, cost=rung_cost, kind="rehearsal", connection=conn.name,
+                                          sql_hash=statement.sql_hash, timeout_s=rung_timeout) as hold:
+                    res = engine.execute(sampled_sql, preview_rows=0, timeout_s=rung_timeout,
+                                         max_bytes_billed=engine.max_bytes_for_cost(hold.cap(budget.max_query_usd)))
+                    cost = (res.cost_usd if res.cost_usd is not None
+                            else engine.cost_for(res.bytes_processed, res.elapsed_s))
+                    hold.settle({"kind": "rehearsal", "connection": conn.name, "engine": conn.engine,
+                                 "sql_hash": statement.sql_hash, "fraction": fraction,
+                                 "cost_usd": cost, "bytes": res.bytes_processed, "elapsed_s": round(res.elapsed_s, 4),
+                                 **loop_guard["ledger"]})
+            except reservations.OverBudget as exc:
+                stopped = f"the {fraction:.0%} rung does not fit in {exc}"
+                break
             except EngineError as exc:
                 stopped = f"the {fraction:.0%} rung failed: {guard.scrub_error(settings, conn, sql, dialect, str(exc))}"
                 break
-            cost = res.cost_usd if res.cost_usd is not None else engine.cost_for(res.bytes_processed, res.elapsed_s)
-            spent += cost or 0.0
-            store.record_spend({"kind": "rehearsal", "connection": conn.name, "engine": conn.engine,
-                                "sql_hash": statement.sql_hash, "fraction": fraction,
-                                "cost_usd": cost, "bytes": res.bytes_processed, "elapsed_s": round(res.elapsed_s, 4),
-                                **loop_guard["ledger"]})
             rungs.append({"fraction": fraction, "elapsed_s": round(res.elapsed_s, 4), "output_rows": res.rows,
                           "bytes": res.bytes_processed, "cost_usd": cost, "sampled_tables": sampled_tables})
             if progress is not None:
@@ -737,18 +739,22 @@ def _run(settings: Settings, sql: str, connection: str | None, max_rows: int | N
         if loop_guard["status"] != "ok":
             return finish(loop_guard["status"], loop_guard["next_step"], **loop_guard["extra"])
         pre.update(loop_guard["extra"])
-        cap = engine.max_bytes_for_cost(budget.max_query_usd)
         try:
-            res = engine.execute(sql.strip().rstrip(";") if write else pre["sql"].rstrip(";"),
-                                 preview_rows=preview_rows, timeout_s=budget.max_runtime_s, max_bytes_billed=cap)
+            with reservations.reserve(settings, engine, cost=cost_for_gate, kind="run", connection=conn.name,
+                                      sql_hash=pre["sql_hash"], timeout_s=budget.max_runtime_s) as hold:
+                res = engine.execute(sql.strip().rstrip(";") if write else pre["sql"].rstrip(";"),
+                                     preview_rows=preview_rows, timeout_s=budget.max_runtime_s,
+                                     max_bytes_billed=engine.max_bytes_for_cost(hold.cap(budget.max_query_usd)))
+                cost = res.cost_usd if res.cost_usd is not None else engine.cost_for(res.bytes_processed, res.elapsed_s)
+                hold.settle({"kind": "run", "connection": conn.name, "engine": conn.engine, "sql_hash": pre["sql_hash"],
+                             "cost_usd": cost, "bytes": res.bytes_processed, "elapsed_s": round(res.elapsed_s, 4),
+                             **loop_guard["ledger"]})
+        except reservations.OverBudget as exc:
+            return finish("block", reservations.next_step(exc), reason=exc.reason)
         except EngineError as exc:
             # engines quote the value that failed: scrub it like a preview before the agent or the receipt sees it
             return finish("error", "The run failed (nothing was returned). Read the error, fix the SQL, preflight again.",
                           error=guard.scrub_error(settings, conn, sql, dialect_for(conn.engine), str(exc)))
-        cost = res.cost_usd if res.cost_usd is not None else engine.cost_for(res.bytes_processed, res.elapsed_s)
-    store.record_spend({"kind": "run", "connection": conn.name, "engine": conn.engine, "sql_hash": pre["sql_hash"],
-                        "cost_usd": cost, "bytes": res.bytes_processed, "elapsed_s": round(res.elapsed_s, 4),
-                        **loop_guard["ledger"]})
 
     actual = {"runtime_s": round(res.elapsed_s, 4), "rows": res.rows, "bytes": res.bytes_processed,
               "cost_usd": round(cost, 6) if cost is not None else None}

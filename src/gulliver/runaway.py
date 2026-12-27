@@ -268,8 +268,10 @@ def check(settings: Settings, engine: Engine, sql: str, *, connection: str, sql_
 
     # 3. spending fast
     if budget.velocity_usd > 0:
+        from .reservations import held_by  # imported late: reservations uses the limits in this module
+
         since = now - timedelta(minutes=budget.velocity_window_min)
-        recent = _velocity_spent(entries, ident, since)
+        recent = _velocity_spent(entries, ident, since) + held_by(settings, ident.agent, ident.session)
         lifted = approved_at is not None and approved_at >= since
         if recent + (cost or 0.0) > budget.velocity_usd and not lifted:
             return stop("needs_approval", "velocity",

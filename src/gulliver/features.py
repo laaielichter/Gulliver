@@ -19,7 +19,7 @@ from typing import Any
 
 from . import anomaly as anomaly_mod
 from . import checks as checks_mod
-from . import diffing, guard, identifiers, lineage, runaway
+from . import diffing, guard, identifiers, lineage, reservations, runaway
 from . import incremental as incr
 from .config import ConfigError, Connection, Settings
 from .core import UsageError, _engine, _error, _fmt_bytes, _fmt_usd, _gate, _store, _table_infos
@@ -82,12 +82,19 @@ def _gated_run(settings: Settings, conn_name: str, engine: Engine, sql: str, pur
         raise Blocked({"status": loop_guard["status"], "next_step": f"The {purpose} query: {loop_guard['next_step']}",
                        **loop_guard["extra"]})
     budget = settings.budget
-    res = engine.execute(sql, preview_rows=preview_rows, timeout_s=min(budget.max_runtime_s, QUERY_TIMEOUT_CAP),
-                         max_bytes_billed=engine.max_bytes_for_cost(budget.max_query_usd))
-    paid = res.cost_usd if res.cost_usd is not None else engine.cost_for(res.bytes_processed, res.elapsed_s)
-    store.record_spend({"kind": purpose, "connection": conn_name, "engine": engine.name,
-                        "sql_hash": sql_fingerprint(sql), "cost_usd": paid, "bytes": res.bytes_processed,
-                        "elapsed_s": round(res.elapsed_s, 4), **loop_guard["ledger"]})
+    timeout_s = min(budget.max_runtime_s, QUERY_TIMEOUT_CAP)
+    try:
+        with reservations.reserve(settings, engine, cost=cost, kind=purpose, connection=conn_name,
+                                  sql_hash=sql_fingerprint(sql), timeout_s=timeout_s) as hold:
+            res = engine.execute(sql, preview_rows=preview_rows, timeout_s=timeout_s,
+                                 max_bytes_billed=engine.max_bytes_for_cost(hold.cap(budget.max_query_usd)))
+            paid = res.cost_usd if res.cost_usd is not None else engine.cost_for(res.bytes_processed, res.elapsed_s)
+            hold.settle({"kind": purpose, "connection": conn_name, "engine": engine.name,
+                         "sql_hash": sql_fingerprint(sql), "cost_usd": paid, "bytes": res.bytes_processed,
+                         "elapsed_s": round(res.elapsed_s, 4), **loop_guard["ledger"]})
+    except reservations.OverBudget as exc:
+        raise Blocked({"status": "block", "reason": exc.reason,
+                       "next_step": f"The {purpose} query: {reservations.next_step(exc)}"}) from exc
     return {"rows": res.preview, "columns": res.columns, "elapsed_s": res.elapsed_s, "cost_usd": paid,
             "bytes": res.bytes_processed, "estimate": estimate.as_dict(), "truncated": res.truncated}
 

@@ -850,6 +850,7 @@ refused when the config is loaded. Details:
 | `velocity_usd` / `velocity_window_min` | $2 / 10 min | one agent or session spends faster than this: `needs_approval`, reason `velocity` |
 | `session_usd` | off | one session spent its budget: `block`, reason `session_budget` |
 | `agent_day_usd` | off | one agent spent its budget for today: `block`, reason `agent_budget` |
+| running queries | always on (billed engines) | the rest of the budget is held by queries that run now: `block`, reason `budget_reserved` |
 
 Cheap repeats (under $0.01 and under 1 GB) never count as a loop. The agent comes from MCP `clientInfo`,
 `--agent` or `GULLIVER_AGENT` (set by the human, it wins). Names are self-reported, so per-agent budgets are

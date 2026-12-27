@@ -52,13 +52,29 @@ def entry_hash(entry: dict[str, Any]) -> str | None:
 
 @contextmanager
 def _locked(path: Path) -> Iterator[None]:
-    """Serialize appends between processes where the OS allows it (POSIX). Best effort elsewhere."""
+    """One process (and one thread) at a time in the block, on every OS."""
+    lock = path.with_name(path.name + ".lock")
     try:
         import fcntl
-    except ImportError:  # pragma: no cover - Windows
-        yield
+    except ImportError:  # Windows
+        import msvcrt
+        import time
+
+        with open(lock, "a+b") as fh:
+            while True:
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:      # somebody else has it
+                    time.sleep(0.01)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
         return
-    with open(path.with_name(path.name + ".lock"), "a") as fh:
+    with open(lock, "a") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:
             yield

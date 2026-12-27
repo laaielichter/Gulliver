@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import cancel, guard, indexadvisor
+from . import cancel, guard, indexadvisor, reservations
 from .config import ConfigError, Settings
 from .core import _engine, _error, _fmt_usd, _gate, _scrubbed, _store, _table_infos
 from .engines import Engine, EngineError, dialect_for
@@ -444,18 +444,24 @@ def _explain(settings: Settings, sql: str, connection: str | None, analyze: bool
                     result["receipt_id"] = rid
                     import time
 
-                    start = time.perf_counter()
-                    raw = engine.plan(select_sql, analyze=True,
-                                      timeout_s=min(settings.budget.max_runtime_s, ANALYZE_TIMEOUT_CAP))
-                    elapsed = time.perf_counter() - start
-                    paid = engine.cost_for(estimate.bytes, elapsed)
-                    store.record_spend({"kind": "explain", "connection": conn.name, "engine": conn.engine,
-                                        "sql_hash": statement.sql_hash, "cost_usd": paid, "bytes": estimate.bytes,
-                                        "elapsed_s": round(elapsed, 4), **loop_guard["ledger"]})
-                    analyzed = True
-                    ask.update(ran=True, elapsed_s=round(elapsed, 4), cost_usd=paid)
-                    result.update(executed=True, plan_source="EXPLAIN ANALYZE (the query was executed inside the "
-                                                             "budget; no rows were returned)")
+                    timeout_s = min(settings.budget.max_runtime_s, ANALYZE_TIMEOUT_CAP)
+                    try:
+                        with reservations.reserve(settings, engine, cost=estimate.cost_usd, kind="explain",
+                                                  connection=conn.name, sql_hash=statement.sql_hash,
+                                                  timeout_s=timeout_s) as hold:
+                            start = time.perf_counter()
+                            raw = engine.plan(select_sql, analyze=True, timeout_s=timeout_s)
+                            elapsed = time.perf_counter() - start
+                            paid = engine.cost_for(estimate.bytes, elapsed)
+                            hold.settle({"kind": "explain", "connection": conn.name, "engine": conn.engine,
+                                         "sql_hash": statement.sql_hash, "cost_usd": paid, "bytes": estimate.bytes,
+                                         "elapsed_s": round(elapsed, 4), **loop_guard["ledger"]})
+                        analyzed = True
+                        ask.update(ran=True, elapsed_s=round(elapsed, 4), cost_usd=paid)
+                        result.update(executed=True, plan_source="EXPLAIN ANALYZE (the query was executed inside the "
+                                                                 "budget; no rows were returned)")
+                    except reservations.OverBudget as exc:
+                        refusal = str(exc)
             if refusal is not None:
                 ask["reason"] = ("Not executed: " + refusal + ". The findings below come from the planner's "
                                  "estimates.")

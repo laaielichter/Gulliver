@@ -14,6 +14,7 @@ queries of `diff`, `check` and `incremental`) just before it runs:
 | `velocity_usd` / `velocity_window_min` | $2 / 10 min | one agent (across all its sessions) or one session spends faster than this | `needs_approval`, reason `velocity` |
 | `session_usd` | off | one session spent its budget | `block`, reason `session_budget` |
 | `agent_day_usd` | off | one agent spent its budget for today | `block`, reason `agent_budget` |
+| running queries | always on for billed engines | the rest of a budget is held by queries that are running now | `block`, reason `budget_reserved` |
 
 Repeats that are cheap (under $0.01 **and** under 1 GB) are never treated as a loop, so looking at a small
 table again and again just works. When the estimate has no byte count (`count(*)`, `select 42`), the size of
@@ -51,6 +52,27 @@ velocity_window_min = 10
 
 Environment variables: `GULLIVER_SESSION_USD`, `GULLIVER_AGENT_DAY_USD` (one number), `GULLIVER_MAX_REPEATS`,
 `GULLIVER_REPEAT_WINDOW_MIN`, `GULLIVER_VELOCITY_USD`.
+
+## Agents that run at the same time
+
+The ledger only knows what a query cost once it is done, so agents that start together would all see the same
+"spent today". On an engine that bills money every execution (a run, a rehearsal rung, a check, a diff,
+`explain --analyze`) therefore first takes a **hold**: under one lock, the ledger plus the holds of running queries
+plus this query must fit the day, session and agent budgets. Ten processes that each want $1 with $3 left: three
+run, seven get `block` with `reason: budget_reserved`.
+
+- When the query is done, the real cost goes into the ledger and the hold disappears. Cheaper than estimated gives
+  the rest back.
+- The engine's own hard stop (`maximum_bytes_billed` on BigQuery) is what is left in the budget when that is less
+  than `max_query_usd`.
+- A query with an unknown cost holds up to `max_query_usd`.
+- A process that is killed, or a query that is cancelled or timed out, leaves money that may be billed but that nobody
+  reported. It is booked at the held amount as `kind: interrupted`, `assumed: true`: too much rather than too little.
+  On Windows a killed process is noticed at its deadline (the query's time limit plus two minutes), elsewhere at once.
+- `gulliver status` shows `reserved_now`.
+
+Limits: holds cover everyone who shares the state folder (`.gulliver`), not other machines. A query that costs more
+than its estimate can still end above the budget on engines without a hard stop (Snowflake).
 
 ## A loop, stopped
 
@@ -179,7 +201,7 @@ next: Pruned. Check the audit trail with gulliver audit verify.
 - **Audit preservation:** For each removed file, `Store._audit` appends a chained entry
   `{"kind": "prune", "id": ..., "sha256": <content_hash>, "reason": ...}` to `audit.jsonl`.
   `gulliver audit verify` recognizes legitimate prune entries, reports the count in its notes, and stays `ok`.
-- **Ledger:** `ledger.jsonl` is preserved (spend history and daily budget accounting read it).
+- **Ledger:** `ledger.jsonl` and the open `reservations.json` are preserved (spend history and daily budget accounting read it).
 
 ## Guarantees and limits
 

@@ -124,7 +124,8 @@ Reasons that come with a status:
 |---|---|---|
 | `block`, `statement.code` GS001-GS004 | the SQL calls a side-effect function, runs SQL from a string, or reads a file or URL outside the allowed folders | read the tables directly; do not work around it |
 | `block`, `reason: loop` | this exact query already ran `max_repeats` times on unchanged tables | use `cached.preview`; do not retry it |
-| `block`, `reason: session_budget` / `agent_budget` | your session or agent budget is used up | stop and tell the human |
+| `block`, `reason: day_budget` / `session_budget` / `agent_budget` | that budget is used up | stop and tell the human |
+| `block`, `reason: budget_reserved` | other queries that are running now hold the rest of the budget | wait for them, then call again; do not split the query |
 | `block`, a column `is denied by the connection policy` | the output would contain a sensitive column the human denied | leave that column out (filtering on it is allowed) |
 | `needs_approval`, `reason: repeat` / `velocity` | a repeat on data Gulliver cannot check, or spending fast | tell the human the `receipt_id` |
 | `approval_request.answer: declined` | the human said no in the MCP client | do not retry the same SQL |
