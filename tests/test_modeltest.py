@@ -196,3 +196,23 @@ def test_mcp_tool_with_inline_rows(state):
     gen = asyncio.run(call({"sql": args["sql"], "generate": True}))
     assert gen["status"] == "ok" and "expected.csv" in gen["files"]
     assert asyncio.run(call({"sql": "select 1 as x", "expect_rows": []}))["status"] == "error"
+
+
+def test_missing_folder_and_unreadable_fixture_messages(tmp_path):
+    missing = tmp_path / "nope.csv"
+    r = modeltest.for_agent("select a from t", given=[f"t={missing}"])
+    assert r["status"] == "error"
+    assert r["error"] == f"Fixture file not found: {missing}"
+
+    folder = tmp_path / "rows.csv"
+    folder.mkdir()
+    r = modeltest.for_agent("select a from t", given=[f"t={folder}"])
+    assert r["status"] == "error"
+    assert r["error"] == f"Fixture path is a folder, not a CSV file: {folder}"
+
+    bad = tmp_path / "bad.csv"
+    bad.write_bytes(b"a\n\xff\xfe\n")
+    r = modeltest.for_agent("select a from t", given=[f"t={bad}"])
+    assert r["status"] == "error"
+    assert r["error"] == f"{bad}: not UTF-8 text"
+    assert r["next_step"] == "Save the fixture as UTF-8."
