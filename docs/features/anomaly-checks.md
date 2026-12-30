@@ -54,3 +54,7 @@ over.
 - No seasonality: a table that is 5 times bigger on Mondays needs its own check (`--where`) or a wider band.
 - The history is local to the `.gulliver` folder. In CI, cache that folder between runs or nothing is learned.
 - Run the check on a schedule; runs at irregular times make freshness ages vary more.
+
+## JUnit report for CI
+
+`gulliver check --format junit -o checks.xml` writes one testsuite per target and one testcase per check, so GitLab, Jenkins and Azure DevOps show failed checks in the test tab. `gulliver check --all --format junit -o checks.xml` does the same for every configured `[checks.*]` section. The exit code stays 4 when a check fails.

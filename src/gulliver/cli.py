@@ -434,6 +434,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--samples", type=int, choices=range(21), default=0,
                    help="Up to N offending values per failed unique/accepted/range/relationship check "
                         "(0-20; extra gated queries)")
+    p.add_argument("--format", choices=["receipt", "junit"], default="receipt",
+                   help="Output format: receipt (default) or junit XML for CI")
+    p.add_argument("-o", "--output", metavar="PATH", help="Write the output (JUnit XML or receipt) to PATH")
 
     p = sub.add_parser("selftest", help="Check Gulliver itself: 'security' runs the bypass test set and the sandbox")
     p.add_argument("suite", choices=["security"])
@@ -747,6 +750,16 @@ def _main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                                             max_change_pct=args.max_change, samples=args.samples,
                                             max_null=args.max_null, relationships=args.relationships,
                                             anomaly=args.anomaly)
+                if getattr(args, "format", "receipt") == "junit" and not args.json:
+                    if result.get("status") in ("error", "block") and not result.get("all"):
+                        return _emit(result, False)
+                    from .checks_report import render_junit
+
+                    text = render_junit(result)
+                    _write_output(args, text)
+                    if not args.output:
+                        print(text, end="")
+                    return EXIT.get(str(result.get("status")), 1)
             return _emit(result, args.json)
         if args.command == "calibration":
             from .calibration import calibration, render_calibration
