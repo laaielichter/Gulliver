@@ -218,6 +218,28 @@ def test_total_mismatch_and_tolerance(shop):
     assert "GA007" not in _rules(paid), paid["findings"]
 
 
+@pytest.mark.parametrize("answer, against, same", [
+    ("cast(123456789.01 as decimal(18, 2))", "cast(123456789.12 as decimal(18, 2))", False),
+    ("cast(123456789.01 as decimal(18, 2))", "cast(123456789.02 as decimal(18, 2))", False),
+    ("cast(5000000000 as bigint)", "cast(5000000001 as bigint)", False),
+    ("cast(123456789.01 as decimal(18, 2))", "cast(123456789.01 as decimal(18, 2))", True),
+    ("cast(123456789.013 as decimal(18, 7))", "cast(123456789.01 as decimal(18, 7))", True),   # rounded divisions
+    ("cast(123456789.01 as double)", "cast(123456789.0100001 as double)", True),
+])
+def test_exact_totals_get_no_relative_slack(shop, answer, against, same):
+    out = verify_answer(shop, f"select {answer} as total", total_column="total", against=f"select {against}")
+    assert ("GA007" not in _rules(out)) is same, out["total"]
+    loose = verify_answer(shop, f"select {answer} as total", total_column="total", against=f"select {against}",
+                          tolerance=0.001)
+    assert "GA007" not in _rules(loose)
+
+
+def test_a_typed_total_must_match_to_the_cent(shop):
+    sql = "select cast(123456789.01 as decimal(18, 2)) as total"
+    assert "GA007" not in _rules(verify_answer(shop, sql, total_column="total", expect_total=123456789.01))
+    assert "GA007" in _rules(verify_answer(shop, sql, total_column="total", expect_total=123456789.12), "fail")
+
+
 # -- what cannot be measured is said, not guessed ------------------------------------------------------------------
 def test_unverifiable_join_and_max_checks(shop):
     out = verify_answer(shop, "select sum(o.amount) as a from orders o join customers c on o.customer_id > c.customer_id")

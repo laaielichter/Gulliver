@@ -57,6 +57,7 @@ DEFAULT_CHECKS = 8
 MAX_CHECKS = 20
 MAX_GRAIN = 16
 FLOAT_EPS = 1e-9          # relative difference that still counts as equal (floating point sums)
+EXACT_SLACK = 0.005       # integers and decimals add up exactly; half a cent leaves room for rounded divisions
 MAX_JOINS = 64            # joins in the whole query that are analysed; a larger query is refused before analysis
 MAX_SELECTS = 200         # SELECTs (main query, CTEs, subqueries) in the whole query
 MAX_LIST = 50             # findings, evidence lines, not_checked entries and notes kept in the result
@@ -116,6 +117,11 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
+
+
+def _is_exact(value: Any) -> bool:
+    """An integer, or a decimal, which the engines return as text. A floating point number stays a float."""
+    return isinstance(value, (int, str))
 
 
 def _int(value: Any) -> int:
@@ -1012,21 +1018,26 @@ def _answer_checks(run: _Run, stmt: Any, dialect: str, args: _Args, expect_total
                      "Say what the NULL group means in the answer, or filter or COALESCE it.", **measured)
     if total is not None:
         got = _num(row.get("gv_total"))
+        exact = _is_exact(row.get("gv_total"))
         if got is None and rows == 0:   # SUM over no rows is NULL in SQL; an empty answer adds up to 0
             got = 0.0
             run.evidence.append(f"The answer has no rows, so the total of {total} counts as 0.")
         expected: float | None
         source: str
         if args.against is not None:
-            expected, source = _against(run, args.against, dialect)
+            value, source = _against(run, args.against, dialect)
             if source == "":
                 return out
+            expected = _num(value)
+            exact = exact and _is_exact(value)
         else:
             expected, source = float(expect_total), "the expected total"
         if expected is None and rows == 0:   # the against query also added up no rows
             expected = 0.0
         out["total"] = {"column": total, "answer": got, "expected": expected, "tolerance": tolerance}
-        limit = max(tolerance, FLOAT_EPS) * max(abs(got or 0.0), abs(expected or 0.0))
+        size = max(abs(got or 0.0), abs(expected or 0.0))
+        slack = min(FLOAT_EPS * size, EXACT_SLACK) if exact else FLOAT_EPS * size
+        limit = max(tolerance * size, slack)
         same = got is not None and expected is not None and abs(got - expected) <= limit
         if got is None and expected is None:
             same = True
@@ -1047,8 +1058,8 @@ def _answer_checks(run: _Run, stmt: Any, dialect: str, args: _Args, expect_total
     return out
 
 
-def _against(run: _Run, stmt: Any, dialect: str) -> tuple[float | None, str]:
-    """The number the against query returns; ("" as the source, and a not_checked entry) when it cannot be used."""
+def _against(run: _Run, stmt: Any, dialect: str) -> tuple[Any, str]:
+    """The number the against query returns, unconverted ("" as the source, and a not_checked entry, when unusable)."""
     sql = stmt.select.sql(dialect=dialect)
     res = run.gated(sql, "against query")
     if res is None:
@@ -1064,7 +1075,7 @@ def _against(run: _Run, stmt: Any, dialect: str) -> tuple[float | None, str]:
         if value is not None and number is None:
             problem = "against must return a number."
         else:
-            return number, "the against query"
+            return value, "the against query"
     run.not_checked.append({"check": "against query", "status": "error", "reason": problem})
     return None, ""
 
