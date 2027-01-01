@@ -63,7 +63,7 @@ def test_cli_refuses_unsupported_dialects(args, dialect, json_args, state, capsy
     out = capsys.readouterr()
     assert out.out == ""
     assert f"argument --dialect: invalid choice: '{dialect}'" in out.err
-    assert "choose from bigquery, clickhouse, duckdb, postgres, snowflake" in out.err.replace("'", "")
+    assert "choose from bigquery, clickhouse, duckdb, mysql, postgres, snowflake, sqlite" in out.err.replace("'", "")
 
 
 def test_cli_suggests_close_command_and_option(capsys):

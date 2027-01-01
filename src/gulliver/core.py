@@ -118,7 +118,7 @@ def _runaway():
 
 # -- status ----------------------------------------------------------------------------
 def status(settings: Settings, connection: str | None = None) -> dict[str, Any]:
-    settings.connection(connection)  # raises ConfigError for an unknown -c name
+    active_connection = settings.connection(connection)  # raises ConfigError for an unknown -c name
     spent = _store(settings).spent_today()
     budget = settings.budget
     held = reservations.open_holds(settings)
@@ -137,6 +137,8 @@ def status(settings: Settings, connection: str | None = None) -> dict[str, Any]:
     }
     if settings.checks:
         res["checks"] = list(settings.checks.keys())
+    if active_connection.engine in ("mysql", "mariadb"):
+        res["next_step"] = "Inspect MySQL/MariaDB metadata; query execution and estimates are unavailable."
     if _nothing_configured(settings):
         res["next_step"] = NOT_CONFIGURED
     return res
@@ -159,6 +161,7 @@ def inspect(settings: Settings, connection: str | None = None, table: str | None
         return _error("--limit must be between 1 and 200.", "Use a limit from 1 to 200, for example --limit 25.")
     try:
         with _engine(settings, connection) as (conn, engine):
+            metadata_only = engine.name == "mysql"
             if table:
                 info = engine.table_info(table)
                 if info is None:
@@ -170,12 +173,14 @@ def inspect(settings: Settings, connection: str | None = None, table: str | None
                 add_joins(engine, info, table_dict)
                 return {"status": "ok", "connection": conn.name, "engine": conn.engine,
                         "table": table_dict,
-                        "next_step": "Write your SQL using only the columns you need, then call gulliver_preflight."}
+                        "next_step": ("Metadata only; query execution and estimates are not available yet." if metadata_only else
+                                      "Write your SQL using only the columns you need, then call gulliver_preflight.")}
             tables = engine.list_tables(limit=limit)
             return {"status": "ok", "connection": conn.name, "engine": conn.engine,
                     "tables": [t.as_dict() for t in tables],
                     "next_step": NOT_CONFIGURED if not tables and _nothing_configured(settings) else
-                    "Inspect one table for its columns, or call gulliver_preflight with your SQL."}
+                    ("Inspect one table for its columns; query execution is not available yet." if metadata_only else
+                     "Inspect one table for its columns, or call gulliver_preflight with your SQL.")}
     except (EngineError, ConfigError) as exc:
         return _error(str(exc))
 

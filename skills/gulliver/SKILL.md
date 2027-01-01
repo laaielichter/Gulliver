@@ -143,3 +143,4 @@ DuckDB file.
 
 If a config error says a section "must be a table", use a TOML section such as `[budget]` with keys,
 rather than a plain value such as `budget = 3`. Fix the named section before retrying.
+MySQL/MariaDB has an optional metadata-only preview; see [docs/features/mysql.md](../../docs/features/mysql.md). Query execution, estimates and sampling are not supported.

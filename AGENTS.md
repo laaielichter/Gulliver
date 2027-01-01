@@ -171,3 +171,4 @@ rehearsal will not tell you more.
 - Credentials and budgets are set by the human in `gulliver.toml` or environment variables.
 - A config error saying a section "must be a table" means it needs a TOML section such as `[budget]`
   with keys, rather than a plain value such as `budget = 3`. Fix the named section before retrying.
+MySQL/MariaDB has an optional metadata-only preview; see [docs/features/mysql.md](docs/features/mysql.md). Query execution, estimates and sampling are not supported.

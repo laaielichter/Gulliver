@@ -49,13 +49,17 @@ def test_a_libpq_string_is_not_shown_as_a_file(project):
     assert _find(project, {"DATABASE_URL": "host=h dbname=d password=pw"}) == {}
 
 
-def test_dotenv_and_unsupported_databases(project):
+def test_dotenv_and_mysql_metadata_preview(project):
     (project[1] / ".env").write_text('# c\nexport DATABASE_URL="mysql://u:pw@h/db" # x\nPGHOST=localhost\nPGDATABASE=a\n')
     found = _find(project)
-    assert found["database"]["supported"] is False and found["database"]["engine"] == "mysql"
+    assert found["database"]["supported"] is True and found["database"]["engine"] == "mysql"
+    assert found["database"]["set_env"] == "MYSQL_PASSWORD"
+    assert "Metadata-only" in found["database"]["note"]
     assert found["postgres"]["params"]["dsn"] == "postgresql://localhost:5432/a"
     assert "pw" not in json.dumps(found)
-    assert "mysql" not in discover.to_toml(list(found.values()))
+    toml = discover.to_toml(list(found.values()))
+    assert "mysql" in toml and "MYSQL_PASSWORD" in toml
+    assert "pw" not in toml and 'password =' not in toml
 
 
 DBT = """
@@ -232,3 +236,9 @@ def test_empty_config_tells_the_agent(project):
 
     assert "discover" in core.status(load_settings())["next_step"]
     assert "discover" in core.inspect(load_settings())["next_step"]
+
+
+def test_dotenv_unsupported_scheme(project):
+    found = _find(project, {"DATABASE_URL": "oracle://u:pw@h/db"})
+    assert found["database"]["supported"] is False
+    assert "pw" not in json.dumps(found)

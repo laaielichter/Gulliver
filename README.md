@@ -1278,3 +1278,4 @@ If Gulliver is useful to you, a ⭐ on the repo helps other people find it.
 ## License
 
 MIT, see [LICENSE](https://github.com/laaielichter/Gulliver/blob/main/LICENSE).
+MySQL/MariaDB has an optional metadata-only preview; see [docs/features/mysql.md](docs/features/mysql.md). Query execution, estimates and sampling are not supported.
