@@ -231,6 +231,7 @@ def connection_from_dsn(dsn: str, name: str = "default") -> Connection:
     bigquery://my-project?location=EU
     snowflake://ACCOUNT?warehouse=WH&database=DB&schema=PUBLIC&user=ME
     clickhouse://user@host:8123/db?secure=true  (password via CLICKHOUSE_PASSWORD)
+    mysql://user@host:3306/db  (password via MYSQL_PASSWORD; metadata only)
     sqlite:///app.db (from the current folder)   sqlite:////abs/path/app.db   path/to/app.sqlite
     motherduck://my_db   motherduck:my_db   (token via motherduck_token)
     """
@@ -277,8 +278,16 @@ def connection_from_dsn(dsn: str, name: str = "default") -> Connection:
         given = {"host": parsed.hostname, "port": parsed.port, "user": unquote(parsed.username or "") or None,
                  "password": unquote(parsed.password or "") or None, "database": parsed.path.strip("/") or None}
         return Connection(name, "clickhouse", {**{k: v for k, v in given.items() if v is not None}, **query})
+    if scheme in ("mysql", "mariadb"):
+        if not parsed.path.strip("/"):
+            raise ConfigError("Specify a database in the MySQL/MariaDB DSN.")
+        params = {"host": parsed.hostname, "port": parsed.port, "user": unquote(parsed.username or ""),
+                  "password": unquote(parsed.password or ""), "database": unquote(parsed.path.strip("/"))}
+        if "ssl_ca" in query:
+            params["ssl_ca"] = query["ssl_ca"]
+        return Connection(name, "mysql", {k: v for k, v in params.items() if v is not None})
     raise ConfigError(f"Unsupported DSN scheme '{scheme}'. Use duckdb, postgresql, bigquery, snowflake, clickhouse "
-                      "or sqlite.")
+                      "sqlite or mysql (metadata only).")
 
 
 def _resolve_explicit_config(raw: str | os.PathLike[str]) -> Path:
