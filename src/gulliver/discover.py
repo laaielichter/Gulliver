@@ -24,7 +24,8 @@ _SUFFIXES = (".duckdb", ".ddb", ".db", ".sqlite", ".sqlite3")
 _MAX_FILES = 20
 _MAX_DEPTH = 3
 _SECRET_PARAM = re.compile(r"pass|secret|token|key|credential", re.I)
-LOGIN_ENV = {"postgres": "PGPASSWORD", "snowflake": "SNOWFLAKE_PASSWORD", "clickhouse": "CLICKHOUSE_PASSWORD"}
+LOGIN_ENV = {"postgres": "PGPASSWORD", "snowflake": "SNOWFLAKE_PASSWORD", "clickhouse": "CLICKHOUSE_PASSWORD",
+             "mysql": "MYSQL_PASSWORD"}
 
 
 class Found(dict):
@@ -61,6 +62,8 @@ def _from_dsn(dsn: str, name: str, source: str) -> Found | None:
     if conn.engine == "duckdb" and conn.params.get("path") == ":memory:":
         return None
     out = Found(name=name, engine=conn.engine, params=dict(conn.params), source=source, supported=True)
+    if conn.engine == "mysql":
+        out["note"] = "Metadata-only preview; query execution and estimates are unavailable."
     if cut and conn.engine in LOGIN_ENV:
         out["set_env"] = LOGIN_ENV[conn.engine]
     return out

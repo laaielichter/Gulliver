@@ -282,7 +282,8 @@ def connection_from_dsn(dsn: str, name: str = "default") -> Connection:
         if not parsed.path.strip("/"):
             raise ConfigError("Specify a database in the MySQL/MariaDB DSN.")
         params = {"host": parsed.hostname, "port": parsed.port, "user": unquote(parsed.username or ""),
-                  "password": unquote(parsed.password or ""), "database": unquote(parsed.path.strip("/"))}
+                  "password": unquote(parsed.password) if parsed.password is not None else None,
+                  "database": unquote(parsed.path.strip("/"))}
         if "ssl_ca" in query:
             params["ssl_ca"] = query["ssl_ca"]
         return Connection(name, "mysql", {k: v for k, v in params.items() if v is not None})
