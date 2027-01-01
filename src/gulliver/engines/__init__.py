@@ -7,7 +7,7 @@ from .base import Engine, EngineError, Estimate, ExecResult, MissingDriver, Tabl
 
 ENGINES = ("duckdb", "postgres", "bigquery", "snowflake", "clickhouse", "sqlite", "mysql")
 DIALECTS = {"duckdb": "duckdb", "postgres": "postgres", "bigquery": "bigquery", "snowflake": "snowflake",
-            "clickhouse": "clickhouse", "sqlite": "sqlite", "mysql": "mysql", "mariadb": "mysql"}
+            "clickhouse": "clickhouse", "sqlite": "sqlite", "mysql": "mysql"}
 
 
 def get_engine(connection: Connection, read_only: bool = True) -> Engine:
@@ -44,7 +44,10 @@ def get_engine(connection: Connection, read_only: bool = True) -> Engine:
 
 
 def dialect_for(engine_name: str) -> str:
-    return DIALECTS.get(engine_name.lower().replace("postgresql", "postgres"), engine_name.lower())
+    name = engine_name.lower()
+    if name == "mariadb":
+        return "mysql"
+    return DIALECTS.get(name.replace("postgresql", "postgres"), name)
 
 
 __all__ = ["Engine", "EngineError", "Estimate", "ExecResult", "MissingDriver", "TableInfo",
